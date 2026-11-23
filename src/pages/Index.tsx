@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Badge } from '@/components/ui/badge'
+import { CARTOES_BASE, ASSINATURAS } from '@/lib/cartoes'
 
 type Lanc = {
   id: string
@@ -180,6 +181,11 @@ export default function Index() {
     }).sort((a, b) => b.med - a.med)
   }, [realizado])
 
+  const totalLimite = CARTOES_BASE.reduce((s, c) => s + c.limite_total, 0)
+  const totalLimiteUsado = CARTOES_BASE.reduce((s, c) => s + c.limite_usado, 0)
+  const totalParcelas = CARTOES_BASE.reduce((s, c) => s + c.parcelas_futuras, 0)
+  const totalAssinaturas = ASSINATURAS.reduce((s, a) => s + a.valor, 0)
+
   const maxCat = categorias.length ? categorias[0].valor / 7 : 1
   const totalCartaoMed = cartoes.reduce((s, c) => s + c.med, 0)
   const tetoTotal = cartoes.reduce((s, c) => s + c.valor, 0)
@@ -284,6 +290,7 @@ export default function Index() {
             <TabsTrigger value="visao">Visão geral</TabsTrigger>
             <TabsTrigger value="categorias">Onde vai o dinheiro</TabsTrigger>
             <TabsTrigger value="cartoes">Cartões e tetos</TabsTrigger>
+            <TabsTrigger value="passivo">Passivo e juros</TabsTrigger>
             <TabsTrigger value="meses">Mês a mês</TabsTrigger>
             <TabsTrigger value="lancamentos">Lançamentos</TabsTrigger>
           </TabsList>
@@ -457,6 +464,176 @@ export default function Index() {
                     </div>
                   )
                 })}
+              </CardContent>
+            </Card>
+          </TabsContent>
+
+          {/* PASSIVO */}
+          <TabsContent value="passivo" className="space-y-4">
+            <div className="grid gap-4 sm:grid-cols-3">
+              <Kpi
+                titulo="Limite comprometido"
+                valor={moeda(totalLimiteUsado)}
+                nota={`de ${moeda(totalLimite)} disponível`}
+                ruim
+              />
+              <Kpi
+                titulo="Parcelas futuras"
+                valor={moeda(totalParcelas)}
+                nota="Já contratado, a pagar nos próximos ciclos"
+                ruim
+              />
+              <Kpi
+                titulo="Assinaturas digitais"
+                valor={moeda(totalAssinaturas)}
+                nota="Recorrente todo mês"
+              />
+            </div>
+
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">O passivo que a planilha não mostra</CardTitle>
+                <CardDescription>
+                  Dados das faturas de setembro/2026. Cada cartão tem limite, juro e parcelas já
+                  contratadas.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b text-left text-xs text-slate-500">
+                      <th className="py-2">Cartão</th>
+                      <th className="py-2">Titular</th>
+                      <th className="py-2 text-right">Limite</th>
+                      <th className="py-2 text-right">Usado</th>
+                      <th className="py-2 text-right">%</th>
+                      <th className="py-2 text-right">Parcelas futuras</th>
+                      <th className="py-2 text-right">Juro a.m.</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {CARTOES_BASE.map((c) => {
+                      const uso = c.limite_total > 0 ? c.limite_usado / c.limite_total : 0
+                      const critico = uso > 0.5
+                      return (
+                        <tr key={c.nome} className="border-b last:border-0">
+                          <td className="py-2 font-medium whitespace-nowrap">
+                            {c.nome}
+                            {!c.fatura_anexada && (
+                              <Badge variant="outline" className="ml-2 text-[10px] text-amber-700">
+                                sem fatura
+                              </Badge>
+                            )}
+                          </td>
+                          <td className="py-2 text-slate-500">{c.titular}</td>
+                          <td className="py-2 text-right whitespace-nowrap">
+                            {c.limite_total ? moeda(c.limite_total) : '—'}
+                          </td>
+                          <td className="py-2 text-right whitespace-nowrap">
+                            {c.limite_usado ? moeda(c.limite_usado) : '—'}
+                          </td>
+                          <td
+                            className={`py-2 text-right font-semibold ${critico ? 'text-red-700' : 'text-slate-600'}`}
+                          >
+                            {c.limite_total ? pctf(uso) : '—'}
+                          </td>
+                          <td className="py-2 text-right whitespace-nowrap">
+                            {c.parcelas_futuras ? moeda(c.parcelas_futuras) : '—'}
+                          </td>
+                          <td
+                            className={`py-2 text-right whitespace-nowrap ${c.juros_mes > 18 ? 'text-red-700 font-semibold' : ''}`}
+                          >
+                            {c.juros_mes ? pctf(c.juros_mes / 100) : '—'}
+                          </td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </CardContent>
+            </Card>
+
+            <div className="grid gap-4 md:grid-cols-2">
+              <Card>
+                <CardHeader>
+                  <CardTitle className="text-base">Parcelas futuras por cartão</CardTitle>
+                  <CardDescription>
+                    Compromisso já contratado — não é escolha do mês
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  {CARTOES_BASE.filter((c) => c.parcelas_futuras > 0)
+                    .sort((a, b) => b.parcelas_futuras - a.parcelas_futuras)
+                    .map((c) => (
+                      <div key={c.nome} className="space-y-1">
+                        <div className="flex justify-between text-xs">
+                          <span className="font-medium">{c.nome}</span>
+                          <span>{moeda(c.parcelas_futuras)}</span>
+                        </div>
+                        <div className="h-2.5 bg-slate-100 rounded overflow-hidden">
+                          <div
+                            className="h-full bg-[#1f3864]"
+                            style={{ width: `${(c.parcelas_futuras / 19762.05) * 100}%` }}
+                          />
+                        </div>
+                      </div>
+                    ))}
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader>
+                  <CardTitle className="text-base">Assinaturas recorrentes</CardTitle>
+                  <CardDescription>
+                    R$ {totalAssinaturas.toFixed(2).replace('.', ',')} por mês em serviços
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-2">
+                  {ASSINATURAS.map((a) => (
+                    <div
+                      key={a.nome}
+                      className="flex items-start justify-between gap-2 text-xs border-b last:border-0 pb-2"
+                    >
+                      <div>
+                        <p className="font-medium">{a.nome}</p>
+                        <p className="text-slate-500">{a.obs}</p>
+                      </div>
+                      <span className="whitespace-nowrap font-semibold">{moeda2(a.valor)}</span>
+                    </div>
+                  ))}
+                </CardContent>
+              </Card>
+            </div>
+
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">O que isso muda no diagnóstico</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-3 text-sm text-slate-700">
+                <p>
+                  Existem <strong>{moeda(totalParcelas)}</strong> já contratados em parcelas
+                  futuras. Isso é{' '}
+                  <strong>
+                    {(totalParcelas / (resumo.despMes * 12)).toFixed(1).replace('.', ',')} meses
+                  </strong>{' '}
+                  de despesa média comprometida antes de qualquer compra nova.
+                </p>
+                <p>
+                  O limite comprometido é de <strong>{moeda(totalLimiteUsado)}</strong>
+                  {totalLimite > 0 && (
+                    <>
+                      {' '}
+                      de {moeda(totalLimite)} ({pctf(totalLimiteUsado / totalLimite)})
+                    </>
+                  )}
+                  . O Itaú sozinho usa {pctf(27023.67 / 58051)} do próprio limite, com juro de
+                  15,23% ao mês — <strong>CET de 461% ao ano</strong>.
+                </p>
+                <p>
+                  Renner e C&A juntas custam <strong>R$ 337,20</strong> para quitar à vista e cobram{' '}
+                  <strong>18,99% ao mês</strong> (705% ao ano no Renner). É o corte com melhor
+                  retorno da carteira: paga-se uma vez e elimina-se o juro mais caro para sempre.
+                </p>
               </CardContent>
             </Card>
           </TabsContent>

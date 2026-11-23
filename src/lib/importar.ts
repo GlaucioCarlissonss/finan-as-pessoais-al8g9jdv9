@@ -1,5 +1,6 @@
 import pb from '@/lib/pocketbase/client'
 import { CATEGORIAS_BASE, ROWS_BASE, TETOS_BASE, MES_BASE } from '@/lib/base2026'
+import { CARTOES_BASE } from '@/lib/cartoes'
 
 const espera = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
@@ -43,6 +44,21 @@ async function carregarCategorias() {
   return lista
 }
 
+/** Carrega limite, juros e parcelas futuras de cada cartão (uma vez por usuário). */
+async function garantirCartoes(userId: string) {
+  const exist = await comRetry(() =>
+    pb.collection('cartoes').getList(1, 1, { filter: `user_id = "${userId}"` }),
+  )
+  if (exist.totalItems > 0) return
+  for (const c of CARTOES_BASE) {
+    try {
+      await pb.collection('cartoes').create({ ...c, user_id: userId })
+    } catch (_) {
+      /* cartão já existe para este usuário */
+    }
+  }
+}
+
 /** Importa a base de 2026 uma única vez para o usuário logado. */
 export async function importarBaseSePreciso(): Promise<{ importou: boolean; total: number }> {
   const user = pb.authStore.model
@@ -64,6 +80,8 @@ export async function importarBaseSePreciso(): Promise<{ importou: boolean; tota
         /* configuração já existe: seguir sem bloquear a leitura */
       }
     }
+    // Mesmo com lançamentos já importados, garante cartões (dados de fatura).
+    await garantirCartoes(user.id)
     return { importou: false, total: 0 }
   }
 
@@ -125,6 +143,8 @@ export async function importarBaseSePreciso(): Promise<{ importou: boolean; tota
       /* tetos já existem: não bloqueia o uso do painel */
     }
   }
+
+  await garantirCartoes(user.id)
 
   if (config) {
     await pb.collection('config').update(config.id, {
