@@ -177,13 +177,6 @@ export async function importarBaseSePreciso(): Promise<{ importou: boolean; tota
     await espera(40)
   }
 
-  // Se ainda faltar linha, continua automaticamente em segundo plano.
-  if (jaFeitos.size < linhas.length) {
-    setTimeout(() => {
-      importarBaseSePreciso().catch(() => {})
-    }, 1500)
-  }
-
   const tetosExist = await comRetry(() =>
     pb.collection('tetos').getList(1, 1, { filter: `user_id = "${user.id}"` }),
   )
