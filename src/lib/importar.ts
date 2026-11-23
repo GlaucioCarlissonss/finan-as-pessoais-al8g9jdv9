@@ -137,13 +137,16 @@ export async function importarBaseSePreciso(): Promise<{ importou: boolean; tota
   // Este backend recusa "batch requests": grava um por vez, com retry e pausa.
   // A importação é retomável — cada linha tem marcador, então recarregar continua.
   let criados = 0
-  const LIMITE_POR_CARGA = 60
+  // Orçamento de tempo por carga: evita travar a tela; a próxima entrada continua.
+  const inicio = Date.now()
+  const ORCAMENTO_MS = 45000
   const pendentes: { pos: number; linha: string }[] = []
   for (let j = 0; j < linhas.length; j++) {
     if (!jaFeitos.has(String(j))) pendentes.push({ pos: j, linha: linhas[j] })
   }
 
-  for (const { pos, linha } of pendentes.slice(0, LIMITE_POR_CARGA)) {
+  for (const { pos, linha } of pendentes) {
+    if (Date.now() - inicio > ORCAMENTO_MS) break
     const f = linha.split(';')
     if (f.length < 4) continue
     const [mmdd, idx, valor, fluxo] = f
@@ -171,7 +174,14 @@ export async function importarBaseSePreciso(): Promise<{ importou: boolean; tota
     } catch (_) {
       /* linha com problema: não bloqueia as próximas, tenta na próxima carga */
     }
-    await espera(120)
+    await espera(40)
+  }
+
+  // Se ainda faltar linha, continua automaticamente em segundo plano.
+  if (jaFeitos.size < linhas.length) {
+    setTimeout(() => {
+      importarBaseSePreciso().catch(() => {})
+    }, 1500)
   }
 
   const tetosExist = await comRetry(() =>

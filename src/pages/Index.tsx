@@ -73,11 +73,22 @@ export default function Index() {
         const p = await progressoImportacao()
         if (vivo) {
           if (r.importou)
-            setAviso(`${r.total} lançamentos importados agora · ${p.feitos} de ${p.total} na base.`)
-          else if (p.feitos < p.total)
-            setAviso(
-              `Base incompleta: ${p.feitos} de ${p.total}. Saia e entre de novo para continuar.`,
-            )
+            setAviso(`${r.total} lançamentos importados · ${p.feitos} de ${p.total} na base.`)
+          if (p.feitos < p.total) {
+            const voltas = Number(sessionStorage.getItem('imp_voltas') || '0')
+            if (voltas < 12) {
+              sessionStorage.setItem('imp_voltas', String(voltas + 1))
+              setAviso(`Importando a base: ${p.feitos} de ${p.total}. A tela atualiza sozinha.`)
+              setTimeout(() => window.location.reload(), 3500)
+            } else {
+              setAviso(
+                `Base parcial: ${p.feitos} de ${p.total}. Recarregue a página para continuar.`,
+              )
+            }
+          } else {
+            sessionStorage.removeItem('imp_voltas')
+            setAviso('Base de 2026 completa.')
+          }
         }
         const recs = await pb
           .collection('lancamentos')
