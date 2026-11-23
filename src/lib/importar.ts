@@ -4,7 +4,7 @@ import { CARTOES_BASE } from '@/lib/cartoes'
 
 const espera = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
-async function comRetry<T>(fn: () => Promise<T>, tentativas = 4): Promise<T> {
+async function comRetry<T>(fn: () => Promise<T>, tentativas = 5): Promise<T> {
   let ultimo: any
   for (let i = 0; i < tentativas; i++) {
     try {
@@ -15,10 +15,17 @@ async function comRetry<T>(fn: () => Promise<T>, tentativas = 4): Promise<T> {
       const transitorio =
         e?.status === 429 || e?.status === 0 || /rate|too many|timeout|network/i.test(msg)
       if (!transitorio) throw e
-      await espera(2500 * (i + 1))
+      await espera(2000 * (i + 1))
     }
   }
   throw ultimo
+}
+
+/** Prefixo do marcador que identifica a linha de origem de cada lançamento importado. */
+const MARCA = 'imp2026'
+
+function todasAsLinhas(): string[] {
+  return ROWS_BASE.split('|').filter(Boolean)
 }
 
 async function carregarCategorias() {
@@ -59,7 +66,46 @@ async function garantirCartoes(userId: string) {
   }
 }
 
-/** Importa a base de 2026 uma única vez para o usuário logado. */
+/** Remove registros antigos sem marcador de linha (importação parcial antiga). */
+async function limparImportacaoAntiga(userId: string) {
+  const antigos = await comRetry(() =>
+    pb.collection('lancamentos').getFullList({
+      filter: `user_id = "${userId}" && origem = "importacao-2026"`,
+      fields: 'id',
+    }),
+  )
+  if (antigos.length === 0) return
+  const TAM = 50
+  for (let i = 0; i < antigos.length; i += TAM) {
+    const bloco = antigos.slice(i, i + TAM)
+    const batch = pb.createBatch()
+    for (const r of bloco) batch.collection('lancamentos').delete(r.id)
+    try {
+      await comRetry(() => batch.send())
+    } catch (_) {
+      /* segue: os novos registros serão marcados e os antigos não contam */
+    }
+    await espera(400)
+  }
+}
+
+const feitos = async (userId: string): Promise<Set<string>> => {
+  const recs = await comRetry(() =>
+    pb.collection('lancamentos').getFullList({
+      filter: `user_id = "${userId}" && origem ~ "${MARCA}"`,
+      fields: 'origem',
+    }),
+  )
+  const set = new Set<string>()
+  for (const r of recs) {
+    const o = String(r.origem || '')
+    const idx = o.split(':')[1]
+    if (idx) set.add(idx)
+  }
+  return set
+}
+
+/** Importa (ou completa) a base de 2026 para o usuário logado. Retomável. */
 export async function importarBaseSePreciso(): Promise<{ importou: boolean; total: number }> {
   const user = pb.authStore.model
   if (!user) return { importou: false, total: 0 }
@@ -69,19 +115,35 @@ export async function importarBaseSePreciso(): Promise<{ importou: boolean; tota
   )
   const config: any = conf[0]
 
-  const jaTem = await comRetry(() =>
-    pb.collection('lancamentos').getList(1, 1, { filter: `user_id = "${user.id}"` }),
-  )
-  if (jaTem.totalItems > 0) {
+  await garantirCartoes(user.id)
+
+  const linhas = todasAsLinhas()
+  let jaFeitos = await feitos(user.id)
+
+  // Importação parcial antiga (sem marcador por linha): limpa e refaz.
+  if (jaFeitos.size === 0) {
+    const total = await comRetry(() =>
+      pb.collection('lancamentos').getList(1, 1, { filter: `user_id = "${user.id}"` }),
+    )
+    if (total.totalItems > 0) {
+      await limparImportacaoAntiga(user.id)
+      await comRetry(() =>
+        pb.collection('lancamentos').getFullList({
+          filter: `user_id = "${user.id}" && origem = ""`,
+          fields: 'id',
+        }),
+      )
+    }
+  }
+
+  if (jaFeitos.size >= linhas.length) {
     if (config && !config.importado) {
       try {
         await pb.collection('config').update(config.id, { importado: true, mes_base: MES_BASE })
       } catch (_) {
-        /* configuração já existe: seguir sem bloquear a leitura */
+        /* configuração já consistente */
       }
     }
-    // Mesmo com lançamentos já importados, garante cartões (dados de fatura).
-    await garantirCartoes(user.id)
     return { importou: false, total: 0 }
   }
 
@@ -90,16 +152,18 @@ export async function importarBaseSePreciso(): Promise<{ importou: boolean; tota
     throw new Error('Dicionário de categorias indisponível no banco.')
   }
 
-  const linhas = ROWS_BASE.split('|').filter(Boolean)
   let criados = 0
-
-  // Lotes de 50: uma requisição HTTP por lote, em vez de uma por lançamento.
-  const TAM = 50
+  const TAM = 40
   for (let i = 0; i < linhas.length; i += TAM) {
-    const bloco = linhas.slice(i, i + TAM)
+    const bloco: { pos: number; linha: string }[] = []
+    for (let j = i; j < Math.min(i + TAM, linhas.length); j++) {
+      if (!jaFeitos.has(String(j))) bloco.push({ pos: j, linha: linhas[j] })
+    }
+    if (bloco.length === 0) continue
+
     const batch = pb.createBatch()
     let noLote = 0
-    for (const linha of bloco) {
+    for (const { pos, linha } of bloco) {
       const f = linha.split(';')
       if (f.length < 4) continue
       const [mmdd, idx, valor, fluxo] = f
@@ -117,14 +181,14 @@ export async function importarBaseSePreciso(): Promise<{ importou: boolean; tota
         categoria: cat.id,
         cartao: cat.cartao || '',
         pago: comp <= MES_BASE,
-        origem: 'importacao-2026',
+        origem: `${MARCA}:${pos}`,
       })
       noLote++
     }
     if (noLote === 0) continue
     await comRetry(() => batch.send())
     criados += noLote
-    await espera(600)
+    await espera(500)
   }
 
   const tetosExist = await comRetry(() =>
@@ -144,18 +208,19 @@ export async function importarBaseSePreciso(): Promise<{ importou: boolean; tota
     }
   }
 
-  await garantirCartoes(user.id)
+  const final = await feitos(user.id)
+  const completo = final.size >= linhas.length
 
   if (config) {
     await pb.collection('config').update(config.id, {
-      importado: criados > 0,
+      importado: completo,
       mes_base: MES_BASE,
       reserva_alvo: config.reserva_alvo || 51509,
     })
   } else {
     await pb.collection('config').create({
       user_id: user.id,
-      importado: criados > 0,
+      importado: completo,
       reserva_alvo: 51509,
       saldo_inicial: 0,
       mes_base: MES_BASE,
@@ -163,4 +228,13 @@ export async function importarBaseSePreciso(): Promise<{ importou: boolean; tota
   }
 
   return { importou: criados > 0, total: criados }
+}
+
+/** Quantos lançamentos da base já estão gravados (para exibir no painel). */
+export async function progressoImportacao(): Promise<{ feitos: number; total: number }> {
+  const user = pb.authStore.model
+  const total = todasAsLinhas().length
+  if (!user) return { feitos: 0, total }
+  const set = await feitos(user.id)
+  return { feitos: set.size, total }
 }

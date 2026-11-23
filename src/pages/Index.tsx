@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import pb from '@/lib/pocketbase/client'
-import { importarBaseSePreciso } from '@/lib/importar'
+import { importarBaseSePreciso, progressoImportacao } from '@/lib/importar'
 import { TETOS_BASE } from '@/lib/base2026'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -70,7 +70,15 @@ export default function Index() {
       setCarregando(true)
       try {
         const r = await importarBaseSePreciso()
-        if (r.importou && vivo) setAviso(`${r.total} lançamentos de 2026 importados.`)
+        const p = await progressoImportacao()
+        if (vivo) {
+          if (r.importou)
+            setAviso(`${r.total} lançamentos importados agora · ${p.feitos} de ${p.total} na base.`)
+          else if (p.feitos < p.total)
+            setAviso(
+              `Base incompleta: ${p.feitos} de ${p.total}. Saia e entre de novo para continuar.`,
+            )
+        }
         const recs = await pb
           .collection('lancamentos')
           .getFullList({ sort: 'data', expand: 'categoria' })
