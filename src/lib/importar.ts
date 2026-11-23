@@ -60,7 +60,9 @@ export async function importarBaseSePreciso(): Promise<{ importou: boolean; tota
     if (config && !config.importado) {
       try {
         await pb.collection('config').update(config.id, { importado: true, mes_base: MES_BASE })
-      } catch (_) {}
+      } catch (_) {
+        /* configuração já existe: seguir sem bloquear a leitura */
+      }
     }
     return { importou: false, total: 0 }
   }
@@ -119,7 +121,9 @@ export async function importarBaseSePreciso(): Promise<{ importou: boolean; tota
     }
     try {
       await comRetry(() => batch.send())
-    } catch (_) {}
+    } catch (_) {
+      /* tetos já existem: não bloqueia o uso do painel */
+    }
   }
 
   if (config) {
