@@ -52,7 +52,18 @@ async function deduplicar(userId: string): Promise<number> {
   const vistos = new Set<string>()
   const sobras: string[] = []
   for (const r of todos) {
-    const idx = linhaDe(String(r.origem || ''))
+    const origem = String(r.origem || '')
+    // Só mexe no que é da importação da base. Lançamento manual do usuário
+    // (origem "manual" ou "fatura:...") nunca é apagado por aqui.
+    const daBase = origem.indexOf(MARCA + ':') === 0
+    const legado = origem === 'importacao-2026'
+    if (!daBase && !legado) continue
+
+    if (legado) {
+      sobras.push(r.id)
+      continue
+    }
+    const idx = linhaDe(origem)
     if (idx === null) {
       sobras.push(r.id)
     } else if (vistos.has(idx)) {
