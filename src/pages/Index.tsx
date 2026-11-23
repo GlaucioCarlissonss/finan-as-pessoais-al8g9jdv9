@@ -8,6 +8,21 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Badge } from '@/components/ui/badge'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+} from '@/components/ui/dialog'
+import { Plus, Pencil, Trash2, Search } from 'lucide-react'
 import { CARTOES_BASE, ASSINATURAS } from '@/lib/cartoes'
 
 type Lanc = {
@@ -19,6 +34,11 @@ type Lanc = {
   tipo: string
   fluxo: 'R' | 'E' | 'D'
   cartao: string
+  categoria: string
+  origem: string
+  parcela_atual?: number
+  parcela_total?: number
+  estabelecimento?: string
   expand?: { categoria?: { nome: string; grupo: string; tipo: string } }
 }
 
@@ -57,6 +77,21 @@ export default function Index() {
   const [lanc, setLanc] = useState<Lanc[]>([])
   const [aviso, setAviso] = useState('')
   const [tab, setTab] = useState('visao')
+  const [mesRef, setMesRef] = useState('todos')
+  const [categoriasLista, setCategoriasLista] = useState<any[]>([])
+  const [editando, setEditando] = useState<Lanc | null>(null)
+  const [formAberto, setFormAberto] = useState(false)
+  const [busca, setBusca] = useState('')
+  const [filtroCartao, setFiltroCartao] = useState('todos')
+
+  const [fCartao, setFCartao] = useState('')
+  const [fData, setFData] = useState(new Date().toISOString().slice(0, 10))
+  const [fEstab, setFEstab] = useState('')
+  const [fValor, setFValor] = useState('')
+  const [fCat, setFCat] = useState('')
+  const [fParcAtual, setFParcAtual] = useState('1')
+  const [fParcTotal, setFParcTotal] = useState('1')
+  const [salvando, setSalvando] = useState(false)
 
   useEffect(() => {
     const unsub = pb.authStore.onChange(() => setUser(pb.authStore.model))
@@ -94,6 +129,8 @@ export default function Index() {
           .collection('lancamentos')
           .getFullList({ sort: 'data', expand: 'categoria' })
         if (vivo) setLanc(recs as unknown as Lanc[])
+        const cats = await pb.collection('categorias').getFullList({ sort: 'ordem' })
+        if (vivo) setCategoriasLista(cats)
       } catch (e: any) {
         if (vivo) setErro(e?.message || 'Não consegui carregar os dados.')
       } finally {
@@ -123,7 +160,17 @@ export default function Index() {
   }
 
   /* ---------------- cálculos ---------------- */
-  const realizado = useMemo(() => lanc.filter((l) => l.competencia <= '2026-10'), [lanc])
+  const mesesComDado = useMemo(() => {
+    const s = new Set(lanc.map((l) => l.competencia))
+    return MESES.filter(([k]) => s.has(k))
+  }, [lanc])
+
+  const realizado = useMemo(() => {
+    if (mesRef !== 'todos') return lanc.filter((l) => l.competencia === mesRef)
+    return lanc.filter((l) => l.competencia <= '2026-10')
+  }, [lanc, mesRef])
+
+  const divisor = mesRef === 'todos' ? 7 : 1
 
   const resumo = useMemo(() => {
     let rec = 0,
@@ -138,7 +185,7 @@ export default function Index() {
         if (l.cartao) cartao += l.valor
       }
     }
-    const n = 7
+    const n = divisor
     return {
       recMes: rec / n,
       evMes: ev / n,
@@ -148,7 +195,7 @@ export default function Index() {
       cobertura: desp > 0 ? rec / desp : 0,
       pctCartao: desp > 0 ? cartao / desp : 0,
     }
-  }, [realizado])
+  }, [realizado, divisor])
 
   const porMes = useMemo(() => {
     return MESES.map(([key, label]) => {
@@ -195,19 +242,154 @@ export default function Index() {
     }
     return TETOS_BASE.map((t) => {
       const total = mapa.get(t.cartao) || 0
-      const med = total / 7
+      const med = total / divisor
       return { ...t, med, corte: med - t.valor, pctAcima: t.valor > 0 ? med / t.valor - 1 : 0 }
     }).sort((a, b) => b.med - a.med)
-  }, [realizado])
+  }, [realizado, divisor])
 
   const totalLimite = CARTOES_BASE.reduce((s, c) => s + c.limite_total, 0)
   const totalLimiteUsado = CARTOES_BASE.reduce((s, c) => s + c.limite_usado, 0)
   const totalParcelas = CARTOES_BASE.reduce((s, c) => s + c.parcelas_futuras, 0)
   const totalAssinaturas = ASSINATURAS.reduce((s, a) => s + a.valor, 0)
 
-  const maxCat = categorias.length ? categorias[0].valor / 7 : 1
+  const maxCat = categorias.length ? categorias[0].valor / divisor : 1
   const totalCartaoMed = cartoes.reduce((s, c) => s + c.med, 0)
   const tetoTotal = cartoes.reduce((s, c) => s + c.valor, 0)
+
+  /* ---------------- filtros ---------------- */
+  const filtrados = useMemo(() => {
+    const q = busca.trim().toLowerCase()
+    let lista = [...lanc].sort((a, b) => (a.data < b.data ? 1 : -1))
+    if (filtroCartao === '__sem') lista = lista.filter((l) => !l.cartao)
+    else if (filtroCartao !== 'todos') lista = lista.filter((l) => l.cartao === filtroCartao)
+    if (q) {
+      lista = lista.filter(
+        (l) =>
+          (l.estabelecimento || l.descricao || '').toLowerCase().includes(q) ||
+          (l.expand?.categoria?.nome || '').toLowerCase().includes(q),
+      )
+    }
+    return lista
+  }, [lanc, busca, filtroCartao])
+
+  /* ---------------- entrada de fatura ---------------- */
+  function abrirNovo() {
+    setEditando(null)
+    setFCartao(filtroCartao !== 'todos' && filtroCartao !== '__sem' ? filtroCartao : '')
+    setFData(new Date().toISOString().slice(0, 10))
+    setFEstab('')
+    setFValor('')
+    const primeiraCat = categoriasLista.find((x) => x.grupo === 'Alimentação')
+    setFCat(primeiraCat?.id || '')
+    setFParcAtual('1')
+    setFParcTotal('1')
+    setFormAberto(true)
+  }
+
+  function abrirEdicao(l: Lanc) {
+    setEditando(l)
+    setFCartao(l.cartao || '')
+    setFData(l.data.slice(0, 10))
+    setFEstab(l.estabelecimento || l.descricao || '')
+    setFValor(String(l.valor))
+    setFCat(l.expand?.categoria?.id || l.categoria || '')
+    setFParcAtual(String(l.parcela_atual || 1))
+    setFParcTotal(String(l.parcela_total || 1))
+    setFormAberto(true)
+  }
+
+  async function recarregar() {
+    const recs = await pb
+      .collection('lancamentos')
+      .getFullList({ sort: 'data', expand: 'categoria' })
+    setLanc(recs as unknown as Lanc[])
+  }
+
+  /** Soma o que falta das parcelas futuras do cartão (compromisso já assumido). */
+  async function atualizarParcelas(
+    cartao: string,
+    valorParcela: number,
+    total: number,
+    atual: number,
+  ) {
+    if (!cartao || total <= 1) return
+    try {
+      const u = pb.authStore.model
+      const ex = await pb.collection('cartoes').getFullList({
+        filter: `user_id = "${u?.id}" && nome = "${cartao}"`,
+      })
+      const c: any = ex[0]
+      if (!c) return
+      const restantes = Math.max(0, total - atual) * valorParcela
+      await pb.collection('cartoes').update(c.id, {
+        parcelas_futuras: Number(c.parcelas_futuras || 0) + restantes,
+      })
+    } catch (_) {
+      /* o cartão é auxiliar: não bloqueia o lançamento */
+    }
+  }
+
+  async function salvar() {
+    const u = pb.authStore.model
+    if (!u) return
+    const valor = parseFloat(String(fValor).replace(',', '.'))
+    if (!fEstab.trim() || !Number.isFinite(valor) || valor <= 0) {
+      setErro('Informe estabelecimento e valor maior que zero.')
+      return
+    }
+    setSalvando(true)
+    setErro('')
+    try {
+      const cat = categoriasLista.find((x) => x.id === fCat)
+      const dados: any = {
+        user_id: u.id,
+        data: fData + ' 12:00:00.000Z',
+        competencia: fData.slice(0, 7),
+        descricao: fEstab.trim(),
+        estabelecimento: fEstab.trim(),
+        valor,
+        tipo: 'despesa',
+        fluxo: 'D',
+        categoria: cat?.id || '',
+        cartao: fCartao,
+        parcela_atual: parseInt(fParcAtual, 10) || 1,
+        parcela_total: parseInt(fParcTotal, 10) || 1,
+        pago: fData.slice(0, 7) <= '2026-11',
+        origem: 'manual',
+      }
+      if (editando) {
+        await pb.collection('lancamentos').update(editando.id, dados)
+        setAviso('Lançamento atualizado.')
+      } else {
+        await pb.collection('lancamentos').create(dados)
+        await atualizarParcelas(
+          fCartao,
+          valor,
+          parseInt(fParcTotal, 10) || 1,
+          parseInt(fParcAtual, 10) || 1,
+        )
+        setAviso('Compra lançada na fatura.')
+      }
+      setFormAberto(false)
+      await recarregar()
+    } catch (e: any) {
+      setErro(e?.message || 'Não consegui salvar o lançamento.')
+    } finally {
+      setSalvando(false)
+    }
+  }
+
+  async function remover(l: Lanc) {
+    if (!window.confirm(`Remover "${l.estabelecimento || l.descricao}" de ${moeda2(l.valor)}?`))
+      return
+    try {
+      await pb.collection('lancamentos').delete(l.id)
+      setAviso('Lançamento removido.')
+      await recarregar()
+    } catch (e: any) {
+      setErro(e?.message || 'Não consegui remover.')
+    }
+  }
 
   /* ---------------- login ---------------- */
   if (!user) {
@@ -271,9 +453,24 @@ export default function Index() {
         <div className="container mx-auto px-4 py-4 flex items-center justify-between gap-4">
           <div>
             <h1 className="text-lg font-semibold">Finanças Pessoais</h1>
-            <p className="text-xs text-slate-300">Base realizada: abr–out/2026 · 7 meses</p>
+            <p className="text-xs text-slate-300">
+              {mesRef === 'todos' ? 'Média realizada abr–out/2026 · 7 meses' : 'Mês selecionado'}
+            </p>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2">
+            <Select value={mesRef} onValueChange={setMesRef}>
+              <SelectTrigger className="w-36 h-8 bg-white/10 border-white/20 text-white text-xs">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="todos">Média abr–out</SelectItem>
+                {mesesComDado.map(([k, label]) => (
+                  <SelectItem key={k} value={k}>
+                    {label}/26
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
             <span className="text-xs text-slate-300 hidden sm:inline">{user.email}</span>
             <Button size="sm" variant="secondary" onClick={() => pb.authStore.clear()}>
               Sair
@@ -314,13 +511,12 @@ export default function Index() {
             <TabsTrigger value="lancamentos">Lançamentos</TabsTrigger>
           </TabsList>
 
-          {/* VISÃO GERAL */}
           <TabsContent value="visao" className="space-y-4">
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               <Kpi
                 titulo="Despesa média/mês"
                 valor={moeda(resumo.despMes)}
-                nota="Realizado abr–out"
+                nota={mesRef === 'todos' ? 'Realizado abr–out' : 'No mês selecionado'}
               />
               <Kpi
                 titulo="Receita previsível"
@@ -348,19 +544,25 @@ export default function Index() {
               <CardContent className="space-y-3 text-sm text-slate-700">
                 <p>
                   Sua receita previsível cobre <strong>{pctf(resumo.cobertura)}</strong> da despesa.
-                  Todo mês falta{' '}
-                  <strong className="text-red-700">{moeda(Math.abs(resumo.deficit))}</strong>.
+                  {resumo.deficit < 0 ? (
+                    <>
+                      {' '}
+                      Todo mês falta{' '}
+                      <strong className="text-red-700">{moeda(Math.abs(resumo.deficit))}</strong>.
+                    </>
+                  ) : (
+                    <> Neste recorte, sobra {moeda(resumo.deficit)}.</>
+                  )}
                 </p>
                 <p>
-                  Entraram mais <strong>{moeda(resumo.evMes)}/mês</strong> de origem eventual —
+                  Entraram mais <strong>{moeda(resumo.evMes)}</strong> de origem eventual —
                   empréstimo e lançamentos sem origem declarada. Isso fecha o caixa no papel, mas
                   não é receita: empréstimo é dívida e o resto não se repete por decisão sua.
                 </p>
                 <p>
                   O corte de <strong>R$ 2.319/mês</strong> (cartões + débito em conta) fecha 43% do
                   buraco. Ainda restam <strong>R$ 3.016/mês</strong>, e a peça mais próxima para
-                  cobrir isso são os <strong>R$ 29.705</strong> parados na consultoria (jun, jul e
-                  ago/2026).
+                  cobrir isso são os <strong>R$ 29.705</strong> parados na consultoria.
                 </p>
               </CardContent>
             </Card>
@@ -410,13 +612,13 @@ export default function Index() {
             </Card>
           </TabsContent>
 
-          {/* CATEGORIAS */}
           <TabsContent value="categorias" className="space-y-4">
             <Card>
               <CardHeader>
                 <CardTitle className="text-base">Onde vai o dinheiro</CardTitle>
                 <CardDescription>
-                  Média mensal abr–out/2026 · barras proporcionais à maior categoria
+                  {mesRef === 'todos' ? 'Média mensal abr–out/2026' : 'No mês selecionado'} · barras
+                  proporcionais à maior categoria
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-2">
@@ -426,17 +628,21 @@ export default function Index() {
                     <div className="flex-1 bg-slate-100 rounded h-5 overflow-hidden">
                       <div
                         className="h-full bg-[#1f3864]"
-                        style={{ width: `${Math.max(2, (c.valor / 7 / maxCat) * 100)}%` }}
+                        style={{ width: `${Math.max(2, (c.valor / divisor / maxCat) * 100)}%` }}
                       />
                     </div>
-                    <span className="w-20 text-right font-medium">{moeda(c.valor / 7)}</span>
+                    <span className="w-20 text-right font-medium">{moeda(c.valor / divisor)}</span>
                   </div>
                 ))}
+                {categorias.length === 0 && (
+                  <p className="text-sm text-slate-500 py-4 text-center">
+                    Sem despesa neste recorte.
+                  </p>
+                )}
               </CardContent>
             </Card>
           </TabsContent>
 
-          {/* CARTÕES */}
           <TabsContent value="cartoes" className="space-y-4">
             <div className="grid gap-4 sm:grid-cols-3">
               <Kpi
@@ -487,7 +693,6 @@ export default function Index() {
             </Card>
           </TabsContent>
 
-          {/* PASSIVO */}
           <TabsContent value="passivo" className="space-y-4">
             <div className="grid gap-4 sm:grid-cols-3">
               <Kpi
@@ -603,9 +808,7 @@ export default function Index() {
               <Card>
                 <CardHeader>
                   <CardTitle className="text-base">Assinaturas recorrentes</CardTitle>
-                  <CardDescription>
-                    R$ {totalAssinaturas.toFixed(2).replace('.', ',')} por mês em serviços
-                  </CardDescription>
+                  <CardDescription>{moeda2(totalAssinaturas)} por mês em serviços</CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-2">
                   {ASSINATURAS.map((a) => (
@@ -633,7 +836,8 @@ export default function Index() {
                   Existem <strong>{moeda(totalParcelas)}</strong> já contratados em parcelas
                   futuras. Isso é{' '}
                   <strong>
-                    {(totalParcelas / (resumo.despMes * 12)).toFixed(1).replace('.', ',')} meses
+                    {(totalParcelas / (resumo.despMes * 12 || 1)).toFixed(1).replace('.', ',')}{' '}
+                    meses
                   </strong>{' '}
                   de despesa média comprometida antes de qualquer compra nova.
                 </p>
@@ -651,13 +855,12 @@ export default function Index() {
                 <p>
                   Renner e C&A juntas custam <strong>R$ 337,20</strong> para quitar à vista e cobram{' '}
                   <strong>18,99% ao mês</strong> (705% ao ano no Renner). É o corte com melhor
-                  retorno da carteira: paga-se uma vez e elimina-se o juro mais caro para sempre.
+                  retorno da carteira.
                 </p>
               </CardContent>
             </Card>
           </TabsContent>
 
-          {/* MESES */}
           <TabsContent value="meses">
             <Card>
               <CardHeader>
@@ -680,7 +883,10 @@ export default function Index() {
                   </thead>
                   <tbody>
                     {porMes.map((m) => (
-                      <tr key={m.key} className="border-b last:border-0">
+                      <tr
+                        key={m.key}
+                        className={`border-b last:border-0 ${mesRef === m.key ? 'bg-blue-50' : ''}`}
+                      >
                         <td className="py-2 font-medium">{m.label}</td>
                         <td className="py-2 text-right">{m.temDado ? moeda(m.rec) : '—'}</td>
                         <td className="py-2 text-right text-slate-500">
@@ -703,53 +909,228 @@ export default function Index() {
             </Card>
           </TabsContent>
 
-          {/* LANÇAMENTOS */}
-          <TabsContent value="lancamentos">
+          <TabsContent value="lancamentos" className="space-y-4">
             <Card>
-              <CardHeader>
-                <CardTitle className="text-base">Lançamentos ({lanc.length})</CardTitle>
-                <CardDescription>Mais recentes primeiro</CardDescription>
+              <CardHeader className="flex flex-row items-center justify-between gap-2 space-y-0">
+                <div>
+                  <CardTitle className="text-base">
+                    Lançamentos ({filtrados.length}
+                    {filtrados.length !== lanc.length ? ` de ${lanc.length}` : ''})
+                  </CardTitle>
+                  <CardDescription>
+                    Inclua aqui as compras de cada fatura. O que você digitar não é apagado pela
+                    importação da base.
+                  </CardDescription>
+                </div>
+                <Button size="sm" onClick={abrirNovo}>
+                  <Plus className="h-4 w-4 mr-1" /> Nova compra
+                </Button>
               </CardHeader>
-              <CardContent className="overflow-x-auto max-h-[600px] overflow-y-auto">
-                <table className="w-full text-sm">
-                  <thead className="sticky top-0 bg-white">
-                    <tr className="border-b text-left text-xs text-slate-500">
-                      <th className="py-2">Data</th>
-                      <th className="py-2">Descrição</th>
-                      <th className="py-2">Grupo</th>
-                      <th className="py-2 text-right">Valor</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {[...lanc]
-                      .reverse()
-                      .slice(0, 300)
-                      .map((l) => (
-                        <tr key={l.id} className="border-b last:border-0">
-                          <td className="py-1.5 text-slate-500 whitespace-nowrap">
-                            {l.data.slice(0, 10).split('-').reverse().join('/')}
-                          </td>
-                          <td className="py-1.5">{l.descricao}</td>
-                          <td className="py-1.5">
-                            <Badge variant="outline" className="text-[10px]">
-                              {l.expand?.categoria?.grupo || '—'}
-                            </Badge>
-                          </td>
-                          <td
-                            className={`py-1.5 text-right whitespace-nowrap ${l.fluxo === 'D' ? '' : 'text-green-700'}`}
-                          >
-                            {l.fluxo === 'D' ? '-' : '+'}
-                            {moeda2(l.valor)}
+              <CardContent className="space-y-3">
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <div className="relative flex-1">
+                    <Search className="absolute left-2 top-2.5 h-4 w-4 text-slate-400" />
+                    <Input
+                      placeholder="Buscar por estabelecimento ou categoria"
+                      value={busca}
+                      onChange={(e) => setBusca(e.target.value)}
+                      className="pl-8"
+                    />
+                  </div>
+                  <Select value={filtroCartao} onValueChange={setFiltroCartao}>
+                    <SelectTrigger className="w-full sm:w-52">
+                      <SelectValue placeholder="Cartão" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="todos">Todos os cartões</SelectItem>
+                      <SelectItem value="__sem">Sem cartão</SelectItem>
+                      {CARTOES_BASE.map((c) => (
+                        <SelectItem key={c.nome} value={c.nome}>
+                          {c.nome}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="overflow-x-auto max-h-[560px] overflow-y-auto">
+                  <table className="w-full text-sm">
+                    <thead className="sticky top-0 bg-white">
+                      <tr className="border-b text-left text-xs text-slate-500">
+                        <th className="py-2">Data</th>
+                        <th className="py-2">Estabelecimento</th>
+                        <th className="py-2">Cartão</th>
+                        <th className="py-2">Parcela</th>
+                        <th className="py-2 text-right">Valor</th>
+                        <th className="py-2 w-16"></th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filtrados.slice(0, 400).map((l) => {
+                        const manual = !String(l.origem || '').startsWith('imp2026')
+                        return (
+                          <tr key={l.id} className="border-b last:border-0 group">
+                            <td className="py-1.5 text-slate-500 whitespace-nowrap">
+                              {l.data.slice(0, 10).split('-').reverse().join('/')}
+                            </td>
+                            <td className="py-1.5">
+                              <span>{l.estabelecimento || l.descricao}</span>
+                              {manual && (
+                                <Badge
+                                  variant="outline"
+                                  className="ml-2 text-[10px] text-blue-700 border-blue-300"
+                                >
+                                  manual
+                                </Badge>
+                              )}
+                            </td>
+                            <td className="py-1.5 text-slate-500 whitespace-nowrap">
+                              {l.cartao || '—'}
+                            </td>
+                            <td className="py-1.5 text-slate-500 whitespace-nowrap">
+                              {l.parcela_total ? `${l.parcela_atual || 1}/${l.parcela_total}` : '—'}
+                            </td>
+                            <td
+                              className={`py-1.5 text-right whitespace-nowrap ${l.fluxo === 'D' ? '' : 'text-green-700'}`}
+                            >
+                              {l.fluxo === 'D' ? '-' : '+'}
+                              {moeda2(l.valor)}
+                            </td>
+                            <td className="py-1.5 text-right whitespace-nowrap">
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                className="h-7 w-7 opacity-0 group-hover:opacity-100"
+                                onClick={() => abrirEdicao(l)}
+                              >
+                                <Pencil className="h-3.5 w-3.5" />
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                className="h-7 w-7 opacity-0 group-hover:opacity-100 text-red-600"
+                                onClick={() => remover(l)}
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </Button>
+                            </td>
+                          </tr>
+                        )
+                      })}
+                      {filtrados.length === 0 && (
+                        <tr>
+                          <td colSpan={6} className="py-6 text-center text-slate-500">
+                            Nenhum lançamento com esse filtro.
                           </td>
                         </tr>
-                      ))}
-                  </tbody>
-                </table>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
               </CardContent>
             </Card>
           </TabsContent>
         </Tabs>
       </main>
+
+      <Dialog open={formAberto} onOpenChange={setFormAberto}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>{editando ? 'Editar compra' : 'Lançar compra na fatura'}</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3">
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label>Cartão</Label>
+                <Select value={fCartao} onValueChange={setFCartao}>
+                  <SelectTrigger>
+                    <SelectValue placeholder="Escolha" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {CARTOES_BASE.map((c) => (
+                      <SelectItem key={c.nome} value={c.nome}>
+                        {c.nome}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1.5">
+                <Label>Data da compra</Label>
+                <Input type="date" value={fData} onChange={(e) => setFData(e.target.value)} />
+              </div>
+            </div>
+            <div className="space-y-1.5">
+              <Label>Estabelecimento</Label>
+              <Input
+                placeholder="Ex.: Supermercado B"
+                value={fEstab}
+                onChange={(e) => setFEstab(e.target.value)}
+              />
+            </div>
+            <div className="grid grid-cols-3 gap-3">
+              <div className="space-y-1.5">
+                <Label>Valor (R$)</Label>
+                <Input
+                  inputMode="decimal"
+                  placeholder="0,00"
+                  value={fValor}
+                  onChange={(e) => setFValor(e.target.value)}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label>Parcela</Label>
+                <Input
+                  inputMode="numeric"
+                  value={fParcAtual}
+                  onChange={(e) => setFParcAtual(e.target.value)}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label>de total</Label>
+                <Input
+                  inputMode="numeric"
+                  value={fParcTotal}
+                  onChange={(e) => setFParcTotal(e.target.value)}
+                />
+              </div>
+            </div>
+            <div className="space-y-1.5">
+              <Label>Categoria</Label>
+              <Select value={fCat} onValueChange={setFCat}>
+                <SelectTrigger>
+                  <SelectValue placeholder="Escolha a categoria" />
+                </SelectTrigger>
+                <SelectContent>
+                  {categoriasLista.map((c) => (
+                    <SelectItem key={c.id} value={c.id}>
+                      {c.nome}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            {Number(fParcTotal) > 1 && (
+              <p className="text-xs text-slate-500">
+                Compromisso restante:{' '}
+                {moeda2(
+                  (Number(fParcTotal) - Number(fParcAtual || 1)) *
+                    (parseFloat(String(fValor).replace(',', '.')) || 0),
+                )}{' '}
+                somados às parcelas futuras do cartão.
+              </p>
+            )}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setFormAberto(false)}>
+              Cancelar
+            </Button>
+            <Button onClick={salvar} disabled={salvando}>
+              {salvando ? 'Salvando...' : editando ? 'Salvar' : 'Lançar'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }
