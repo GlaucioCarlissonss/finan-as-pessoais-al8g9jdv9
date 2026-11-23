@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-23T02:38:42.988Z",
+  "generatedAt": "2026-11-23T16:15:22.642Z",
   "collections": [
     {
       "name": "users",
@@ -29,14 +29,19 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         }
       ],
       "indexes": [
@@ -85,7 +90,10 @@
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["fixa", "variavel"]
+          "selectValues": [
+            "fixa",
+            "variavel"
+          ]
         },
         {
           "name": "cartao",
@@ -104,17 +112,24 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         }
       ],
-      "indexes": ["CREATE UNIQUE INDEX idx_cat_nome ON categorias (nome)"]
+      "indexes": [
+        "CREATE UNIQUE INDEX idx_cat_nome ON categorias (nome)"
+      ]
     },
     {
       "name": "lancamentos",
@@ -163,14 +178,21 @@
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": ["receita", "despesa"]
+          "selectValues": [
+            "receita",
+            "despesa"
+          ]
         },
         {
           "name": "fluxo",
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": ["R", "E", "D"]
+          "selectValues": [
+            "R",
+            "E",
+            "D"
+          ]
         },
         {
           "name": "categoria",
@@ -202,14 +224,19 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         }
       ],
       "indexes": [
@@ -258,17 +285,24 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         }
       ],
-      "indexes": ["CREATE UNIQUE INDEX idx_teto_user_cartao ON tetos (user_id, cartao)"]
+      "indexes": [
+        "CREATE UNIQUE INDEX idx_teto_user_cartao ON tetos (user_id, cartao)"
+      ]
     },
     {
       "name": "config",
@@ -317,17 +351,138 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         }
       ],
-      "indexes": ["CREATE UNIQUE INDEX idx_config_user ON config (user_id)"]
+      "indexes": [
+        "CREATE UNIQUE INDEX idx_config_user ON config (user_id)"
+      ]
+    },
+    {
+      "name": "cartoes",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != '' && user_id = @request.auth.id",
+        "view": "@request.auth.id != '' && user_id = @request.auth.id",
+        "create": "@request.auth.id != ''",
+        "update": "@request.auth.id != '' && user_id = @request.auth.id",
+        "delete": "@request.auth.id != '' && user_id = @request.auth.id"
+      },
+      "fields": [
+        {
+          "name": "user_id",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "users"
+        },
+        {
+          "name": "nome",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "titular",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "final",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "limite_total",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "limite_usado",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "parcelas_futuras",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "juros_mes",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "cet_ano",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "fatura_set",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "vencimento_dia",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "fatura_anexada",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "observacao",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": [
+            "onCreate"
+          ]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
+        }
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX idx_cartao_user_nome ON cartoes (user_id, nome)"
+      ]
     }
   ]
 }
