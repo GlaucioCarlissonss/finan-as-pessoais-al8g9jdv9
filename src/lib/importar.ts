@@ -29,25 +29,7 @@ function todasAsLinhas(): string[] {
 }
 
 async function carregarCategorias() {
-  let lista = await comRetry(() => pb.collection('categorias').getFullList({ sort: 'ordem' }))
-  if (lista.length === 0) {
-    const batch = pb.createBatch()
-    for (const c of CATEGORIAS_BASE) {
-      batch.collection('categorias').create({
-        nome: c.nome,
-        grupo: c.grupo,
-        tipo: c.tipo,
-        cartao: c.cartao,
-        ordem: CATEGORIAS_BASE.findIndex((x) => x.nome === c.nome) + 1,
-      })
-    }
-    try {
-      await comRetry(() => batch.send())
-    } catch (_) {
-      /* se o app não puder criar categorias, seguimos com o que existir */
-    }
-    lista = await comRetry(() => pb.collection('categorias').getFullList({ sort: 'ordem' }))
-  }
+  const lista = await comRetry(() => pb.collection('categorias').getFullList({ sort: 'ordem' }))
   return lista
 }
 
@@ -152,59 +134,64 @@ export async function importarBaseSePreciso(): Promise<{ importou: boolean; tota
     throw new Error('Dicionário de categorias indisponível no banco.')
   }
 
+  // Este backend recusa "batch requests": grava um por vez, com retry e pausa.
+  // A importação é retomável — cada linha tem marcador, então recarregar continua.
   let criados = 0
-  const TAM = 40
-  for (let i = 0; i < linhas.length; i += TAM) {
-    const bloco: { pos: number; linha: string }[] = []
-    for (let j = i; j < Math.min(i + TAM, linhas.length); j++) {
-      if (!jaFeitos.has(String(j))) bloco.push({ pos: j, linha: linhas[j] })
-    }
-    if (bloco.length === 0) continue
+  const LIMITE_POR_CARGA = 60
+  const pendentes: { pos: number; linha: string }[] = []
+  for (let j = 0; j < linhas.length; j++) {
+    if (!jaFeitos.has(String(j))) pendentes.push({ pos: j, linha: linhas[j] })
+  }
 
-    const batch = pb.createBatch()
-    let noLote = 0
-    for (const { pos, linha } of bloco) {
-      const f = linha.split(';')
-      if (f.length < 4) continue
-      const [mmdd, idx, valor, fluxo] = f
-      const comp = '2026-' + mmdd.slice(0, 2)
-      const cat = categorias[parseInt(idx, 10)]
-      if (!cat) continue
-      batch.collection('lancamentos').create({
-        user_id: user.id,
-        data: '2026-' + mmdd + ' 12:00:00.000Z',
-        competencia: comp,
-        descricao: cat.nome,
-        valor: parseFloat(valor),
-        tipo: fluxo === 'D' ? 'despesa' : 'receita',
-        fluxo,
-        categoria: cat.id,
-        cartao: cat.cartao || '',
-        pago: comp <= MES_BASE,
-        origem: `${MARCA}:${pos}`,
-      })
-      noLote++
+  for (const { pos, linha } of pendentes.slice(0, LIMITE_POR_CARGA)) {
+    const f = linha.split(';')
+    if (f.length < 4) continue
+    const [mmdd, idx, valor, fluxo] = f
+    const comp = '2026-' + mmdd.slice(0, 2)
+    const cat = categorias[parseInt(idx, 10)]
+    if (!cat) continue
+    try {
+      await comRetry(() =>
+        pb.collection('lancamentos').create({
+          user_id: user.id,
+          data: '2026-' + mmdd + ' 12:00:00.000Z',
+          competencia: comp,
+          descricao: cat.nome,
+          valor: parseFloat(valor),
+          tipo: fluxo === 'D' ? 'despesa' : 'receita',
+          fluxo,
+          categoria: cat.id,
+          cartao: cat.cartao || '',
+          pago: comp <= MES_BASE,
+          origem: `${MARCA}:${pos}`,
+        }),
+      )
+      criados++
+      jaFeitos.add(String(pos))
+    } catch (_) {
+      /* linha com problema: não bloqueia as próximas, tenta na próxima carga */
     }
-    if (noLote === 0) continue
-    await comRetry(() => batch.send())
-    criados += noLote
-    await espera(500)
+    await espera(120)
   }
 
   const tetosExist = await comRetry(() =>
     pb.collection('tetos').getList(1, 1, { filter: `user_id = "${user.id}"` }),
   )
   if (tetosExist.totalItems === 0) {
-    const batch = pb.createBatch()
     for (const t of TETOS_BASE) {
-      batch
-        .collection('tetos')
-        .create({ user_id: user.id, cartao: t.cartao, valor: t.valor, ativo: true })
-    }
-    try {
-      await comRetry(() => batch.send())
-    } catch (_) {
-      /* tetos já existem: não bloqueia o uso do painel */
+      try {
+        await comRetry(() =>
+          pb.collection('tetos').create({
+            user_id: user.id,
+            cartao: t.cartao,
+            valor: t.valor,
+            ativo: true,
+          }),
+        )
+      } catch (_) {
+        /* teto já existe: não bloqueia o uso do painel */
+      }
+      await espera(100)
     }
   }
 
