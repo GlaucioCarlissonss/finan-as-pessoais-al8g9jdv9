@@ -263,6 +263,11 @@ export default function Index() {
             {aviso}
           </div>
         )}
+        {erro && (
+          <div className="rounded-md border border-red-200 bg-red-50 px-4 py-2 text-sm text-red-800 whitespace-pre-wrap">
+            {erro}
+          </div>
+        )}
         {carregando && <p className="text-sm text-slate-500">Carregando seus dados...</p>}
 
         {!carregando && lanc.length === 0 && (
