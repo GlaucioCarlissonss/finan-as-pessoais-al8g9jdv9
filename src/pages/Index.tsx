@@ -9,6 +9,14 @@ import { Label } from '@/components/ui/label'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Badge } from '@/components/ui/badge'
 import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
+import {
   Select,
   SelectContent,
   SelectItem,
@@ -67,6 +75,19 @@ const moeda = (v: number) => brl.format(Number.isFinite(v) ? v : 0)
 const moeda2 = (v: number) => brl2.format(Number.isFinite(v) ? v : 0)
 const pctf = (v: number) =>
   Number.isFinite(v) ? (v * 100).toFixed(1).replace('.', ',') + '%' : '—'
+
+/* Cartão Itaú: o nome exato é o de CARTOES_BASE/CATEGORIAS_BASE ('Cartão Itaú').
+   A comparação ignora acento e caixa para não perder lançamento antigo escrito "Itaú". */
+const CARTAO_ITAU = 'Cartão Itaú'
+const TETO_ITAU = TETOS_BASE.find((t) => t.cartao === CARTAO_ITAU)?.valor ?? 0
+
+function ehCartaoItau(cartao: string): boolean {
+  return String(cartao || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .includes('itau')
+}
 
 export default function Index() {
   const [user, setUser] = useState<any>(pb.authStore.model)
@@ -255,6 +276,23 @@ export default function Index() {
   const maxCat = categorias.length ? categorias[0].valor / divisor : 1
   const totalCartaoMed = cartoes.reduce((s, c) => s + c.med, 0)
   const tetoTotal = cartoes.reduce((s, c) => s + c.valor, 0)
+
+  /* ---- Cartão Itaú: compra por compra, no mês do seletor ---- */
+  const comprasItau = useMemo(() => {
+    const base =
+      mesRef !== 'todos'
+        ? lanc.filter((l) => l.competencia === mesRef)
+        : lanc.filter((l) => l.competencia <= '2026-10')
+    return base
+      .filter((l) => l.fluxo === 'D' && ehCartaoItau(l.cartao))
+      .sort((a, b) => (a.data < b.data ? 1 : -1))
+  }, [lanc, mesRef])
+
+  const totalItau = comprasItau.reduce((s, l) => s + l.valor, 0)
+  const totalItauMes = totalItau / divisor
+  const difItau = TETO_ITAU - totalItauMes
+  const acimaItau = totalItauMes > TETO_ITAU
+  const pctItau = TETO_ITAU > 0 ? totalItauMes / TETO_ITAU : 0
 
   /* ---------------- filtros ---------------- */
   const filtrados = useMemo(() => {
@@ -506,6 +544,7 @@ export default function Index() {
             <TabsTrigger value="visao">Visão geral</TabsTrigger>
             <TabsTrigger value="categorias">Onde vai o dinheiro</TabsTrigger>
             <TabsTrigger value="cartoes">Cartões e tetos</TabsTrigger>
+            <TabsTrigger value="itau">Cartão Itaú</TabsTrigger>
             <TabsTrigger value="passivo">Passivo e juros</TabsTrigger>
             <TabsTrigger value="meses">Mês a mês</TabsTrigger>
             <TabsTrigger value="lancamentos">Lançamentos</TabsTrigger>
@@ -689,6 +728,114 @@ export default function Index() {
                     </div>
                   )
                 })}
+              </CardContent>
+            </Card>
+          </TabsContent>
+
+          <TabsContent value="itau" className="space-y-4">
+            <div className="grid gap-4 sm:grid-cols-3">
+              <Kpi
+                titulo="Gasto no Cartão Itaú"
+                valor={moeda(totalItauMes)}
+                nota={
+                  mesRef === 'todos'
+                    ? `Média mensal abr–out/2026 · ${comprasItau.length} compras na base`
+                    : `No mês selecionado · ${comprasItau.length} compra(s)`
+                }
+              />
+              <Kpi
+                titulo="Teto do cartão"
+                valor={moeda(TETO_ITAU)}
+                nota={`Plano de tetos · ${pctf(pctItau)} usado`}
+              />
+              <Kpi
+                titulo={acimaItau ? 'Acima do teto' : 'Abaixo do teto'}
+                valor={moeda(Math.abs(difItau))}
+                nota={acimaItau ? 'Corte necessário neste mês' : 'Folga até o teto'}
+                ruim={acimaItau}
+              />
+            </div>
+            <Card>
+              <CardHeader className="flex flex-row items-start justify-between gap-2 space-y-0">
+                <div>
+                  <CardTitle className="text-base">Compra por compra</CardTitle>
+                  <CardDescription>
+                    {mesRef === 'todos'
+                      ? 'Compras de abr–out/2026, da mais recente para a mais antiga'
+                      : `Compras de ${mesRef.split('-').reverse().join('/')}, da mais recente para a mais antiga`}
+                  </CardDescription>
+                </div>
+                <Badge
+                  variant={acimaItau ? 'destructive' : 'outline'}
+                  className={acimaItau ? '' : 'text-green-700 border-green-300'}
+                >
+                  {acimaItau ? 'acima do teto' : 'dentro do teto'}
+                </Badge>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <div className="space-y-1">
+                  <div className="h-3 bg-slate-100 rounded overflow-hidden">
+                    <div
+                      className={acimaItau ? 'h-full bg-red-600' : 'h-full bg-[#1f3864]'}
+                      style={{ width: `${Math.min(100, pctItau * 100)}%` }}
+                    />
+                  </div>
+                  <div className="flex justify-between text-xs text-slate-500">
+                    <span>
+                      {moeda2(totalItauMes)} de {moeda(TETO_ITAU)}
+                    </span>
+                    <span>
+                      {acimaItau
+                        ? `${moeda2(Math.abs(difItau))} acima do teto`
+                        : `${moeda2(Math.abs(difItau))} de folga`}
+                    </span>
+                  </div>
+                </div>
+                <div className="max-h-[560px] overflow-y-auto">
+                  <Table>
+                    <TableHeader className="sticky top-0 bg-white">
+                      <TableRow>
+                        <TableHead className="text-xs">Data</TableHead>
+                        <TableHead className="text-xs">Estabelecimento</TableHead>
+                        <TableHead className="text-xs">Categoria</TableHead>
+                        <TableHead className="text-xs">Parcela</TableHead>
+                        <TableHead className="text-xs text-right">Valor</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {comprasItau.map((l) => (
+                        <TableRow key={l.id}>
+                          <TableCell className="py-2 text-slate-500 whitespace-nowrap">
+                            {l.data.slice(0, 10).split('-').reverse().join('/')}
+                          </TableCell>
+                          <TableCell className="py-2">
+                            {l.estabelecimento || l.descricao || '—'}
+                          </TableCell>
+                          <TableCell className="py-2 text-slate-500">
+                            {l.expand?.categoria?.nome || '—'}
+                          </TableCell>
+                          <TableCell className="py-2 text-slate-500 whitespace-nowrap">
+                            {l.parcela_total && l.parcela_total > 1
+                              ? `${l.parcela_atual || 1}/${l.parcela_total}`
+                              : 'à vista'}
+                          </TableCell>
+                          <TableCell className="py-2 text-right whitespace-nowrap">
+                            {moeda2(l.valor)}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                      {comprasItau.length === 0 && (
+                        <TableRow>
+                          <TableCell colSpan={5} className="py-6 text-center text-slate-500">
+                            {mesRef === 'todos'
+                              ? 'Nenhuma compra no Cartão Itaú na base abr–out/2026.'
+                              : 'Nenhuma compra no Cartão Itaú neste mês.'}
+                          </TableCell>
+                        </TableRow>
+                      )}
+                    </TableBody>
+                  </Table>
+                </div>
               </CardContent>
             </Card>
           </TabsContent>
