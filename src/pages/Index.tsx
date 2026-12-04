@@ -193,6 +193,9 @@ export default function Index() {
     return lanc.filter((l) => l.competencia <= '2026-10')
   }, [lanc, mesRef])
 
+  /* mês escolhido SEM nenhuma linha na base: não é zero, é ausência */
+  const mesVazio = mesRef !== 'todos' && realizado.length === 0
+
   const divisor = mesRef === 'todos' ? 7 : 1
 
   const resumo = useMemo(() => {
@@ -553,27 +556,44 @@ export default function Index() {
           </TabsList>
 
           <TabsContent value="visao" className="space-y-4">
+            {/* MÊS SEM LANÇAMENTO NÃO É R$ 0 (04/12/2026). Completa o seletor
+                com o ano inteiro (ajuste pedido hoje) e todo mês vazio passou a
+                ser alcançável — e mostrava R$ 0, que é uma afirmação medida
+                ("não gastei nada"), não a verdade ("não há lançamento"). Aqui
+                o travessão aparece e a frase de efeito sai do ar. */}
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               <Kpi
                 titulo="Despesa média/mês"
-                valor={moeda(resumo.despMes)}
-                nota={mesRef === 'todos' ? 'Realizado abr–out' : 'No mês selecionado'}
+                valor={mesVazio ? '—' : moeda(resumo.despMes)}
+                nota={
+                  mesRef === 'todos'
+                    ? 'Realizado abr–out'
+                    : mesVazio
+                      ? 'Sem lançamento neste mês'
+                      : 'No mês selecionado'
+                }
               />
               <Kpi
                 titulo="Receita previsível"
-                valor={moeda(resumo.recMes)}
-                nota="Salário + sistema"
+                valor={mesVazio ? '—' : moeda(resumo.recMes)}
+                nota={mesVazio ? 'Sem lançamento neste mês' : 'Salário + sistema'}
               />
               <Kpi
                 titulo="Déficit estrutural"
-                valor={moeda(resumo.deficit)}
-                nota={`Cobre ${pctf(resumo.cobertura)} da despesa`}
-                ruim={resumo.deficit < 0}
+                valor={mesVazio ? '—' : moeda(resumo.deficit)}
+                nota={
+                  mesVazio
+                    ? 'Não se calcula com mês vazio'
+                    : `Cobre ${pctf(resumo.cobertura)} da despesa`
+                }
+                ruim={!mesVazio && resumo.deficit < 0}
               />
               <Kpi
                 titulo="Gasto em cartão"
-                valor={moeda(resumo.cartaoMes)}
-                nota={`${pctf(resumo.pctCartao)} da despesa`}
+                valor={mesVazio ? '—' : moeda(resumo.cartaoMes)}
+                nota={
+                  mesVazio ? 'Sem lançamento neste mês' : `${pctf(resumo.pctCartao)} da despesa`
+                }
                 ruim
               />
             </div>
@@ -583,28 +603,45 @@ export default function Index() {
                 <CardTitle className="text-base">O ponto central</CardTitle>
               </CardHeader>
               <CardContent className="space-y-3 text-sm text-slate-700">
-                <p>
-                  Sua receita previsível cobre <strong>{pctf(resumo.cobertura)}</strong> da despesa.
-                  {resumo.deficit < 0 ? (
-                    <>
-                      {' '}
-                      Todo mês falta{' '}
-                      <strong className="text-red-700">{moeda(Math.abs(resumo.deficit))}</strong>.
-                    </>
-                  ) : (
-                    <> Neste recorte, sobra {moeda(resumo.deficit)}.</>
-                  )}
-                </p>
-                <p>
-                  Entraram mais <strong>{moeda(resumo.evMes)}</strong> de origem eventual —
-                  empréstimo e lançamentos sem origem declarada. Isso fecha o caixa no papel, mas
-                  não é receita: empréstimo é dívida e o resto não se repete por decisão sua.
-                </p>
-                <p>
-                  O corte de <strong>R$ 2.319/mês</strong> (cartões + débito em conta) fecha 43% do
-                  buraco. Ainda restam <strong>R$ 3.016/mês</strong>, e a peça mais próxima para
-                  cobrir isso são os <strong>R$ 29.705</strong> parados na consultoria.
-                </p>
+                {mesVazio ? (
+                  /* as frases abaixo são de efeito e citam números de outro
+                     recorte (R$/mês, corte de 2.319, consultoria). Num mês sem
+                     lançamento elas seriam afirmação falsa. */
+                  <p className="text-slate-500">
+                    Este mês não tem lançamento na base. Escolha outro mês ou a média abr–out para
+                    ver o recorte com números.
+                  </p>
+                ) : (
+                  <>
+                    <p>
+                      Sua receita previsível cobre <strong>{pctf(resumo.cobertura)}</strong> da
+                      despesa.
+                      {resumo.deficit < 0 ? (
+                        <>
+                          {' '}
+                          Todo mês falta{' '}
+                          <strong className="text-red-700">
+                            {moeda(Math.abs(resumo.deficit))}
+                          </strong>
+                          .
+                        </>
+                      ) : (
+                        <> Neste recorte, sobra {moeda(resumo.deficit)}.</>
+                      )}
+                    </p>
+                    <p>
+                      Entraram mais <strong>{moeda(resumo.evMes)}</strong> de origem eventual —
+                      empréstimo e lançamentos sem origem declarada. Isso fecha o caixa no papel,
+                      mas não é receita: empréstimo é dívida e o resto não se repete por decisão
+                      sua.
+                    </p>
+                    <p>
+                      O corte de <strong>R$ 2.319/mês</strong> (cartões + débito em conta) fecha 43%
+                      do buraco. Ainda restam <strong>R$ 3.016/mês</strong>, e a peça mais próxima
+                      para cobrir isso são os <strong>R$ 29.705</strong> parados na consultoria.
+                    </p>
+                  </>
+                )}
               </CardContent>
             </Card>
 
