@@ -181,10 +181,12 @@ export default function Index() {
   }
 
   /* ---------------- cálculos ---------------- */
-  const mesesComDado = useMemo(() => {
-    const s = new Set(lanc.map((l) => l.competencia))
-    return MESES.filter(([k]) => s.has(k))
-  }, [lanc])
+  /* O SELETOR MOSTRA O ANO INTEIRO (ajuste pedido em 04/12/2026).
+   * Antes ele escondia todo mês sem lançamento, e o mês vazio de um cartão
+   * específico ficava invisível: sem escolher novembro, não havia como ver que
+   * não houve compra em novembro. Aqui todo mês do ano aparece; se não tiver
+   * linha, a tela diz "sem lançamento" em vez de mostrar zero. */
+  const mesesComDado = MESES
 
   const realizado = useMemo(() => {
     if (mesRef !== 'todos') return lanc.filter((l) => l.competencia === mesRef)
@@ -736,11 +738,16 @@ export default function Index() {
             <div className="grid gap-4 sm:grid-cols-3">
               <Kpi
                 titulo="Gasto no Cartão Itaú"
-                valor={moeda(totalItauMes)}
+                /* MÊS SEM COMPRA NÃO É GASTO ZERO (04/12/2026): zero é um
+                 * número medido e afirma "gastei nada"; o que temos é ausência
+                 * de lançamento. A tela escreve o travessão e a razão. */
+                valor={mesRef !== 'todos' && comprasItau.length === 0 ? '—' : moeda(totalItauMes)}
                 nota={
                   mesRef === 'todos'
                     ? `Média mensal abr–out/2026 · ${comprasItau.length} compras na base`
-                    : `No mês selecionado · ${comprasItau.length} compra(s)`
+                    : comprasItau.length === 0
+                      ? 'Sem lançamento neste mês'
+                      : `No mês selecionado · ${comprasItau.length} compra(s)`
                 }
               />
               <Kpi
@@ -749,10 +756,26 @@ export default function Index() {
                 nota={`Plano de tetos · ${pctf(pctItau)} usado`}
               />
               <Kpi
-                titulo={acimaItau ? 'Acima do teto' : 'Abaixo do teto'}
-                valor={moeda(Math.abs(difItau))}
-                nota={acimaItau ? 'Corte necessário neste mês' : 'Folga até o teto'}
-                ruim={acimaItau}
+                titulo={
+                  mesRef !== 'todos' && comprasItau.length === 0
+                    ? 'Dentro do teto'
+                    : acimaItau
+                      ? 'Acima do teto'
+                      : 'Abaixo do teto'
+                }
+                valor={
+                  mesRef !== 'todos' && comprasItau.length === 0
+                    ? moeda(TETO_ITAU)
+                    : moeda(Math.abs(difItau))
+                }
+                nota={
+                  mesRef !== 'todos' && comprasItau.length === 0
+                    ? 'Teto inteiro livre · sem compra no mês'
+                    : acimaItau
+                      ? 'Corte necessário neste mês'
+                      : 'Folga até o teto'
+                }
+                ruim={acimaItau && !(mesRef !== 'todos' && comprasItau.length === 0)}
               />
             </div>
             <Card>
