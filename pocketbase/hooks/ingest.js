@@ -4,6 +4,8 @@
 // rota não grava nada. Idempotente por (user_id, chave_externa).
 //
 // Nada aqui é declarado fora do callback: o handler roda em outro pool de VM.
+// Este runtime NÃO aceita filtro parametrizado ({:x} com argumentos extras):
+// por isso todo valor entra num literal com aspas escapadas por `aspas()`.
 routerAdd('POST', '/backend/v1/ingest', (e) => {
   const esperado = $secrets.get('INGEST_KEY')
   if (!esperado || esperado.length < 16) {
@@ -23,6 +25,8 @@ routerAdd('POST', '/backend/v1/ingest', (e) => {
   }
 
   const falha = (campo, msg) => e.json(400, { erro: msg, campo: campo })
+  // Literal seguro para filtro do PocketBase: barra invertida e aspas.
+  const aspas = (v) => '"' + String(v).replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"'
 
   const body = e.requestInfo().body || {}
   const txt = (v) => (v === undefined || v === null ? '' : String(v).trim())
@@ -121,7 +125,7 @@ routerAdd('POST', '/backend/v1/ingest', (e) => {
   if (categoriaNome) {
     let cats = []
     try {
-      cats = $app.findRecordsByFilter('categorias', 'nome = {:nome}', '', 1, 0, categoriaNome)
+      cats = $app.findRecordsByFilter('categorias', 'nome = ' + aspas(categoriaNome), '', 1, 0)
     } catch (_) {
       cats = []
     }
@@ -135,19 +139,16 @@ routerAdd('POST', '/backend/v1/ingest', (e) => {
   }
 
   // Idempotência: mesma chave_externa do mesmo usuário = mesmo lançamento.
-  // Filtro parametrizado e comparação EXATA da chave em JS: sem isso, uma
-  // chave com aspas colidiria com outra depois da limpeza de caracteres.
+  // Busca por prefixo limpo e comparação EXATA em JS: a chave original manda.
   const jaExiste = () => {
     let achados = []
     try {
       achados = $app.findRecordsByFilter(
         'lancamentos',
-        'user_id = {:uid} && chave_externa = {:chave}',
+        'user_id = ' + aspas(user.id) + ' && chave_externa = ' + aspas(chave),
         '',
         5,
         0,
-        user.id,
-        chave,
       )
     } catch (_) {
       return null
