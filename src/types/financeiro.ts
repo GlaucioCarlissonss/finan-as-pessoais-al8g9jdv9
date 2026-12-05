@@ -27,6 +27,32 @@ export type GrupoFonte = {
   lancamentos: LancamentoGrid[]
 }
 
+/** Uma fonte (conta) na visão anual: 12 valores mensais e os lançamentos do ano. */
+export type FonteAnual = {
+  id: string
+  nome: string
+  quantidade: number
+  total: number
+  /** Valor por mês (índice 0 = janeiro). */
+  meses: number[]
+  lancamentos: LancamentoGrid[]
+}
+
+/** Totais do ano por mês, para a visão anual. */
+export type ResumoAnual = {
+  receitas: number
+  despesas: number
+  saldo: number
+  receitasMes: number[]
+  despesasMes: number[]
+  saldoMes: number[]
+  fontesReceitas: FonteAnual[]
+  fontesDespesas: FonteAnual[]
+}
+
+/** Visão do dashboard: mês a mês (sanfonas) ou ano (matriz por mês). */
+export type Visao = 'mensal' | 'anual'
+
 /** O que o hook useFinanceiroGrid entrega para a página. */
 export type EstadoGrid = {
   estado: 'carregando' | 'vazio' | 'erro' | 'pronto'
@@ -39,4 +65,11 @@ export type EstadoGrid = {
   fontesReceitas: GrupoFonte[]
   fontesDespesas: GrupoFonte[]
   tentarNovamente: () => void
+  /** Anos com lançamentos (inclui o atual), do mais novo para o mais antigo. */
+  anos: string[]
+  /** Ano selecionado ('YYYY') na visão anual. */
+  ano: string
+  setAno: (a: string) => void
+  anual: ResumoAnual
+  estadoAnual: EstadoGrid['estado']
 }

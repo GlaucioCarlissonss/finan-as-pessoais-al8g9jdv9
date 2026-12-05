@@ -7,7 +7,13 @@ import { useRealtime } from '@/hooks/use-realtime'
 import { listar, listarLancamentos, urlAnexo, type Conta, type Lancamento } from '@/lib/dados'
 import { dePocketDate, mesAtual } from '@/lib/format'
 import type { Categoria, Cartao } from '@/lib/dados'
-import type { EstadoGrid, GrupoFonte, LancamentoGrid } from '@/types/financeiro'
+import type {
+  EstadoGrid,
+  FonteAnual,
+  GrupoFonte,
+  LancamentoGrid,
+  ResumoAnual,
+} from '@/types/financeiro'
 
 /** Nome da categoria de um lançamento (via categoria_id). */
 function nomeCategoriaGrid(l: Lancamento, categorias: Categoria[]): string {
@@ -34,6 +40,32 @@ function anexoNomeDe(l: Lancamento): string | null {
   return null
 }
 
+/** Índice do mês (0 = janeiro) de uma data 'YYYY-MM-DD'. */
+function indiceMes(data: string): number {
+  return Number(data.slice(5, 7)) - 1
+}
+
+/** Converte um lançamento para o formato que as tabelas renderizam. */
+function paraLancamentoGrid(
+  l: Lancamento,
+  contas: Conta[],
+  cartoes: Cartao[],
+  categorias: Categoria[],
+): LancamentoGrid {
+  return {
+    id: l.id,
+    data: l.data,
+    descricao: l.descricao,
+    valor: l.valor,
+    tipo: l.tipo,
+    categoria: nomeCategoriaGrid(l, categorias),
+    destino: nomeDestinoGrid(l, contas, cartoes),
+    pago: l.pago,
+    anexo: anexoDe(l),
+    anexoNome: anexoNomeDe(l),
+  }
+}
+
 export function useFinanceiroGrid(): EstadoGrid {
   const [carregando, setCarregando] = useState(true)
   const [erro, setErro] = useState(false)
@@ -43,6 +75,7 @@ export function useFinanceiroGrid(): EstadoGrid {
   const [categorias, setCategorias] = useState<Categoria[]>([])
   const [lancamentos, setLancamentos] = useState<Lancamento[]>([])
   const [mes, setMes] = useState(mesAtual())
+  const [ano, setAno] = useState(mesAtual().slice(0, 4))
 
   const carregar = useCallback(async () => {
     setCarregando(true)
@@ -156,6 +189,74 @@ export function useFinanceiroGrid(): EstadoGrid {
     return { receitas: montar('receita'), despesas: montar('despesa') }
   }, [doMes, contas, cartoes, categorias])
 
+  // Visão anual: mesmos lançamentos (e mesmo realtime), agregados por mês do ano.
+  const anos = useMemo(() => {
+    const s = new Set<string>([mesAtual().slice(0, 4)])
+    for (const l of lancamentos) s.add(l.data.slice(0, 4))
+    return [...s].sort().reverse()
+  }, [lancamentos])
+
+  const doAno = useMemo(
+    () => lancamentos.filter((l) => l.data.slice(0, 4) === ano),
+    [lancamentos, ano],
+  )
+
+  const anual = useMemo((): ResumoAnual => {
+    const receitasMes = Array.from({ length: 12 }, () => 0)
+    const despesasMes = Array.from({ length: 12 }, () => 0)
+    const montar = (tipo: 'receita' | 'despesa'): FonteAnual[] => {
+      const mapa = new Map<string, Lancamento[]>()
+      for (const l of doAno) {
+        if (l.tipo !== tipo) continue
+        const fonteId = l.conta_id || 'sem-fonte'
+        const lista = mapa.get(fonteId) || []
+        lista.push(l)
+        mapa.set(fonteId, lista)
+      }
+      const fontes: FonteAnual[] = []
+      for (const [fonteId, ls] of mapa) {
+        const meses = Array.from({ length: 12 }, () => 0)
+        for (const l of ls) meses[indiceMes(l.data)] += l.valor
+        const conta = contas.find((c) => c.id === fonteId)
+        const ordenados = [...ls].sort((a, b) => b.data.localeCompare(a.data))
+        fontes.push({
+          id: fonteId,
+          nome: conta?.nome || 'Sem conta',
+          quantidade: ls.length,
+          total: meses.reduce((s, v) => s + v, 0),
+          meses,
+          lancamentos: ordenados.map((l) => paraLancamentoGrid(l, contas, cartoes, categorias)),
+        })
+      }
+      return fontes.sort((a, b) => b.total - a.total)
+    }
+    for (const l of doAno) {
+      const i = indiceMes(l.data)
+      if (l.tipo === 'receita') receitasMes[i] += l.valor
+      else despesasMes[i] += l.valor
+    }
+    const receitas = receitasMes.reduce((s, v) => s + v, 0)
+    const despesas = despesasMes.reduce((s, v) => s + v, 0)
+    return {
+      receitas,
+      despesas,
+      saldo: receitas - despesas,
+      receitasMes,
+      despesasMes,
+      saldoMes: receitasMes.map((r, i) => r - despesasMes[i]),
+      fontesReceitas: montar('receita'),
+      fontesDespesas: montar('despesa'),
+    }
+  }, [doAno, contas, cartoes, categorias])
+
+  const estadoAnual: EstadoGrid['estado'] = erro
+    ? 'erro'
+    : carregando && !pronto
+      ? 'carregando'
+      : pronto && doAno.length === 0
+        ? 'vazio'
+        : 'pronto'
+
   const estado: EstadoGrid['estado'] = erro
     ? 'erro'
     : carregando && !pronto
@@ -175,6 +276,11 @@ export function useFinanceiroGrid(): EstadoGrid {
     fontesReceitas: grupos.receitas,
     fontesDespesas: grupos.despesas,
     tentarNovamente: carregar,
+    anos,
+    ano,
+    setAno,
+    anual,
+    estadoAnual,
   }
 }
 

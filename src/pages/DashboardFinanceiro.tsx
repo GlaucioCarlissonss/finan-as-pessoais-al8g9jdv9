@@ -1,14 +1,16 @@
-/* Dashboard Financeiro: resumo do mês em cards + grid de sanfonas por fonte
-   (conta), com realtime, filtro de mês e os quatro estados. */
-import { useEffect } from 'react'
+/* Dashboard Financeiro: visão Mensal (cards + sanfonas por fonte) e visão Anual
+   (matriz tipo planilha, uma coluna por mês), com realtime, filtros e os quatro estados. */
+import { useEffect, useState } from 'react'
 import { useToast } from '@/hooks/use-toast'
 import { useFinanceiroGrid } from '@/hooks/useFinanceiroGrid'
-import type { GrupoFonte } from '@/types/financeiro'
+import type { GrupoFonte, Visao } from '@/types/financeiro'
 import { moeda, rotuloMes } from '@/lib/format'
 import { Kpi } from '@/components/pecas'
 import { ItemFonte } from '@/components/ItemFonte'
+import { TabelaAnual, MatrizSkeleton } from '@/components/TabelaAnual'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import {
   Select,
   SelectContent,
@@ -17,8 +19,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
-import { cn } from '@/lib/utils'
-import { AlertCircle, Inbox, RefreshCw } from 'lucide-react'
+import { Inbox } from 'lucide-react'
 
 function SanfonaSkeleton() {
   return (
@@ -60,6 +61,7 @@ function Secao({
 export default function DashboardFinanceiro() {
   const grid = useFinanceiroGrid()
   const { toast } = useToast()
+  const [visao, setVisao] = useState<Visao>('mensal')
 
   useEffect(() => {
     if (grid.estado !== 'erro') return
@@ -75,28 +77,105 @@ export default function DashboardFinanceiro() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [grid.estado])
 
+  const anual = visao === 'anual'
   const carregando = grid.estado === 'carregando'
   const vazio = grid.estado === 'vazio'
+  const carregandoAnual = grid.estadoAnual === 'carregando'
+  const vazioAnual = grid.estadoAnual === 'vazio'
+
+  const receitas = anual ? grid.anual.receitas : grid.receitas
+  const despesas = anual ? grid.anual.despesas : grid.despesas
+  const saldo = anual ? grid.anual.saldo : grid.saldo
+  const sufixoSaldo = anual ? 'no ano' : 'no mês'
 
   return (
     <div className="space-y-4 p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-xl font-bold text-slate-900">Dashboard Financeiro</h1>
-        <Select value={grid.mes} onValueChange={grid.setMes}>
-          <SelectTrigger aria-label="Mês do grid financeiro" className="w-40">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {grid.meses.map((m) => (
-              <SelectItem key={m} value={m}>
-                {rotuloMes(m)}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <div className="flex flex-wrap items-center gap-2">
+          <Tabs value={visao} onValueChange={(v) => setVisao(v as Visao)}>
+            <TabsList aria-label="Tipo de visão">
+              <TabsTrigger value="mensal" className="min-h-[36px] px-3">
+                Mensal
+              </TabsTrigger>
+              <TabsTrigger value="anual" className="min-h-[36px] px-3">
+                Anual
+              </TabsTrigger>
+            </TabsList>
+          </Tabs>
+          {anual ? (
+            <Select value={grid.ano} onValueChange={grid.setAno}>
+              <SelectTrigger aria-label="Ano do grid financeiro" className="h-10 w-32">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {grid.anos.map((a) => (
+                  <SelectItem key={a} value={a}>
+                    {a}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          ) : (
+            <Select value={grid.mes} onValueChange={grid.setMes}>
+              <SelectTrigger aria-label="Mês do grid financeiro" className="h-10 w-40">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {grid.meses.map((m) => (
+                  <SelectItem key={m} value={m}>
+                    {rotuloMes(m)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+        </div>
       </div>
 
-      {vazio ? (
+      {anual ? (
+        vazioAnual ? (
+          <Card className="flex flex-col items-center gap-2 px-6 py-12 text-center">
+            <Inbox aria-hidden="true" className="size-10 text-slate-300" />
+            <p className="text-base font-semibold text-slate-700">Nenhum lançamento encontrado</p>
+            <p className="max-w-sm text-sm text-slate-500">
+              Não há receitas ou despesas em {grid.ano}. Registre um lançamento nas telas existentes
+              e ele aparece aqui automaticamente.
+            </p>
+          </Card>
+        ) : (
+          <>
+            {/* Resumo do ano */}
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              {carregandoAnual ? (
+                <>
+                  <Skeleton className="h-[74px] rounded-lg" />
+                  <Skeleton className="h-[74px] rounded-lg" />
+                  <Skeleton className="h-[74px] rounded-lg" />
+                </>
+              ) : (
+                <div className="contents motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-500">
+                  <Kpi titulo="Total de Receitas" valor={moeda(receitas)} destaque="verde" />
+                  <Kpi titulo="Total de Despesas" valor={moeda(despesas)} destaque="vermelho" />
+                  <Kpi
+                    titulo="Saldo"
+                    valor={moeda(saldo)}
+                    destaque={saldo >= 0 ? 'verde' : 'vermelho'}
+                    sub={saldo >= 0 ? `positivo ${sufixoSaldo}` : `negativo ${sufixoSaldo}`}
+                  />
+                </div>
+              )}
+            </div>
+
+            {/* Matriz anual */}
+            {carregandoAnual ? (
+              <MatrizSkeleton />
+            ) : (
+              <TabelaAnual ano={grid.ano} anual={grid.anual} />
+            )}
+          </>
+        )
+      ) : vazio ? (
         <Card className="flex flex-col items-center gap-2 px-6 py-12 text-center">
           <Inbox aria-hidden="true" className="size-10 text-slate-300" />
           <p className="text-base font-semibold text-slate-700">Nenhum lançamento encontrado</p>
@@ -117,13 +196,13 @@ export default function DashboardFinanceiro() {
               </>
             ) : (
               <div className="contents motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-500">
-                <Kpi titulo="Total de Receitas" valor={moeda(grid.receitas)} destaque="verde" />
-                <Kpi titulo="Total de Despesas" valor={moeda(grid.despesas)} destaque="vermelho" />
+                <Kpi titulo="Total de Receitas" valor={moeda(receitas)} destaque="verde" />
+                <Kpi titulo="Total de Despesas" valor={moeda(despesas)} destaque="vermelho" />
                 <Kpi
                   titulo="Saldo"
-                  valor={moeda(grid.saldo)}
-                  destaque={grid.saldo >= 0 ? 'verde' : 'vermelho'}
-                  sub={grid.saldo >= 0 ? 'positivo no mês' : 'negativo no mês'}
+                  valor={moeda(saldo)}
+                  destaque={saldo >= 0 ? 'verde' : 'vermelho'}
+                  sub={saldo >= 0 ? `positivo ${sufixoSaldo}` : `negativo ${sufixoSaldo}`}
                 />
               </div>
             )}
