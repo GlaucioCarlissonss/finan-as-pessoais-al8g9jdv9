@@ -67,19 +67,13 @@ function AppInterno() {
           />
           <Route path="/lancamentos" element={<Lancamentos {...propsTela} />} />
           <Route path="/contas" element={<Contas dados={dados} />} />
-          <Route
-            path="/cartoes"
-            element={<Cartoes dados={dados} mes={mes} onNovo={abrirNovo} onEditar={abrirEdicao} />}
-          />
+          <Route path="/cartoes" element={<Cartoes dados={dados} mes={mes} onMes={setMes} />} />
           <Route path="/categorias" element={<Categorias dados={dados} />} />
           <Route
             path="/orcamentos"
             element={<Orcamentos dados={dados} mes={mes} onMes={setMes} />}
           />
-          <Route
-            path="/objetivos"
-            element={<Objetivos dados={dados} mes={mes} onNovo={abrirNovo} />}
-          />
+          <Route path="/objetivos" element={<Objetivos dados={dados} />} />
           <Route
             path="/relatorios"
             element={<Relatorios dados={dados} mes={mes} onMes={setMes} />}

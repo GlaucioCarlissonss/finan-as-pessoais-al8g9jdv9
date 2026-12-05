@@ -22,6 +22,7 @@ export type Categoria = {
   icone: string
   ordem: number
   padrao: boolean
+  pai_id?: string
 }
 
 export type Cartao = {

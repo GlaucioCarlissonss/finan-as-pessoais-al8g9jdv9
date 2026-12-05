@@ -1,7 +1,7 @@
 /* Casca do app logado: header com nome do app e mês navegável, sidebar no
    desktop e navegação inferior no mobile. O mês selecionado vive no App. */
-import { NavLink, useLocation } from 'react-router-dom'
-import { useEffect, useRef, type ReactNode } from 'react'
+import { NavLink, Outlet, useLocation } from 'react-router-dom'
+import { useEffect, useRef } from 'react'
 import { useAuth } from '@/hooks/useAuth'
 import { deslocarMes, nomeMes } from '@/lib/format'
 import { Button } from '@/components/ui/button'
@@ -42,13 +42,7 @@ export const ROTAS = [
 /* Índices das rotas que aparecem na barra inferior do mobile. */
 const NA_BARRA = [0, 1, 3, 5, 7]
 
-type Props = {
-  children: ReactNode
-  mes?: string
-  onMes?: (m: string) => void
-}
-
-export function AppLayout({ children, mes, onMes }: Props) {
+export function AppLayout() {
   const { sair, usuario } = useAuth()
   const { pathname } = useLocation()
   const mainRef = useRef<HTMLElement>(null)
@@ -63,7 +57,6 @@ export function AppLayout({ children, mes, onMes }: Props) {
     mainRef.current?.focus({ preventScroll: true })
   }, [pathname])
 
-  const mostrarMes = Boolean(mes && onMes)
   const naBarra = ROTAS.filter((_, i) => NA_BARRA.includes(i))
   const foraDaBarra = ROTAS.filter((_, i) => !NA_BARRA.includes(i))
 
@@ -85,34 +78,7 @@ export function AppLayout({ children, mes, onMes }: Props) {
             Meu Bolso
           </span>
 
-          {mostrarMes ? (
-            <div className="ml-auto flex items-center gap-1">
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label="Mês anterior"
-                onClick={() => onMes!(deslocarMes(mes!, -1))}
-              >
-                <ChevronLeft aria-hidden="true" />
-              </Button>
-              <span
-                aria-live="polite"
-                className="min-w-32 text-center text-sm font-semibold text-slate-700 sm:min-w-36"
-              >
-                {nomeMes(mes!)}
-              </span>
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label="Próximo mês"
-                onClick={() => onMes!(deslocarMes(mes!, 1))}
-              >
-                <ChevronRight aria-hidden="true" />
-              </Button>
-            </div>
-          ) : (
-            <span className="ml-auto" />
-          )}
+          <span className="ml-auto" />
 
           <Button variant="ghost" size="sm" className="shrink-0 text-slate-600" onClick={sair}>
             Sair
@@ -151,7 +117,7 @@ export function AppLayout({ children, mes, onMes }: Props) {
           tabIndex={-1}
           className="min-w-0 flex-1 pb-24 focus:outline-none md:pb-8"
         >
-          {children}
+          <Outlet />
         </main>
       </div>
 

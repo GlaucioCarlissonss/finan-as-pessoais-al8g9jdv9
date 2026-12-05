@@ -1,5 +1,6 @@
 /* Categorias: CRUD com cor, ícone (emoji) e tipo; subcategorias aninhadas. */
 import { useState } from 'react'
+import type { FormEvent } from 'react'
 import { type DadosApp } from '@/hooks/useDados'
 import { criar, atualizar, remover, type Categoria } from '@/lib/dados'
 import {
@@ -34,7 +35,7 @@ import {
 import { Loader2, Pencil, Plus, Trash2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
-type Props = { dados: DadosApp; mes: string; onNovo: () => void }
+type Props = { dados: DadosApp }
 
 const CORES = [
   '#ef4444',
@@ -110,7 +111,7 @@ export default function Categorias({ dados }: Props) {
     setAberto(true)
   }
 
-  async function salvar(ev: React.FormEvent) {
+  async function salvar(ev: FormEvent) {
     ev.preventDefault()
     if (salvando) return
     if (!form.nome.trim()) {

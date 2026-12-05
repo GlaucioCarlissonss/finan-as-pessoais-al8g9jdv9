@@ -1,6 +1,7 @@
 /* Objetivos (metas financeiras): valor alvo, prazo, valor guardado,
    depósito e barra de progresso até a meta. */
 import { useState } from 'react'
+import type { FormEvent } from 'react'
 import { type DadosApp } from '@/hooks/useDados'
 import { criar, atualizar, remover, type Lancamento, type Objetivo } from '@/lib/dados'
 import { moeda } from '@/lib/format'
@@ -32,10 +33,10 @@ import { Progress } from '@/components/ui/progress'
 import { Loader2, Pencil, Plus, Target, Trash2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
-type Props = { dados: DadosApp; mes: string; onNovo: () => void }
+type Props = { dados: DadosApp }
 
 const EMOJIS = ['🎯', '✈️', '🏠', '🚗', '💻', '🎓', '💍', '🏝️', '🛡️', '🎁']
-const VAZIO = { nome: '', icone: EMOJIS[0], valor_alvo: '', prazo: '' }
+const VAZIO = { nome: '', emoji: EMOJIS[0], valor_alvo: '', prazo: '' }
 
 export default function Objetivos({ dados }: Props) {
   const { objetivos, lancamentos, categorias, contas, cartoes, recarregar } = dados
@@ -63,9 +64,9 @@ export default function Objetivos({ dados }: Props) {
     setEditando(o)
     setForm({
       nome: o.nome,
-      icone: o.icone,
+      emoji: o.emoji,
       valor_alvo: String(o.valor_alvo),
-      prazo: o.prazo || '',
+      prazo: o.prazo ? o.prazo.slice(0, 10) : '',
     })
     setErros({})
     setAberto(true)
@@ -81,20 +82,20 @@ export default function Objetivos({ dados }: Props) {
     return Object.keys(e).length === 0
   }
 
-  async function salvar(ev: React.FormEvent) {
+  async function salvar(ev: FormEvent) {
     ev.preventDefault()
     if (salvando || !validar()) return
     setSalvando(true)
     try {
       const payload = {
         nome: form.nome.trim(),
-        icone: form.icone,
+        emoji: form.emoji,
         valor_alvo: Number(form.valor_alvo.replace(',', '.')),
-        guardado: editando ? editando.guardado : 0,
-        prazo: form.prazo || '',
+        valor_guardado: editando ? editando.valor_guardado : 0,
+        prazo: form.prazo ? `${form.prazo} 12:00:00.000Z` : '',
       }
-      if (editando) await atualizar('objetivos_user', editando.id, payload)
-      else await criar('objetivos_user', payload)
+      if (editando) await atualizar('objetivos', editando.id, payload)
+      else await criar('objetivos', payload)
       setAberto(false)
       await recarregar()
     } catch {
@@ -107,7 +108,7 @@ export default function Objetivos({ dados }: Props) {
   async function confirmarExcluir() {
     if (!excluir) return
     try {
-      await remover('objetivos_user', excluir.id)
+      await remover('objetivos', excluir.id)
       setExcluir(null)
       await recarregar()
     } catch {
@@ -115,7 +116,7 @@ export default function Objetivos({ dados }: Props) {
     }
   }
 
-  async function depositar(ev: React.FormEvent) {
+  async function depositar(ev: FormEvent) {
     ev.preventDefault()
     if (!deposito || salvandoDeposito) return
     const v = Number(valorDeposito.replace(',', '.'))
@@ -125,7 +126,7 @@ export default function Objetivos({ dados }: Props) {
     }
     setSalvandoDeposito(true)
     try {
-      await atualizar('objetivos_user', deposito.id, { guardado: deposito.guardado + v })
+      await atualizar('objetivos', deposito.id, { valor_guardado: deposito.valor_guardado + v })
       setDeposito(null)
       setValorDeposito('')
       setErroDeposito('')
@@ -161,9 +162,10 @@ export default function Objetivos({ dados }: Props) {
       ) : (
         <div className="grid gap-3 md:grid-cols-2">
           {objetivos.map((o) => {
-            const pct = o.valor_alvo > 0 ? Math.min((o.guardado / o.valor_alvo) * 100, 100) : 0
-            const falta = Math.max(o.valor_alvo - o.guardado, 0)
-            const concluido = o.guardado >= o.valor_alvo
+            const pct =
+              o.valor_alvo > 0 ? Math.min((o.valor_guardado / o.valor_alvo) * 100, 100) : 0
+            const falta = Math.max(o.valor_alvo - o.valor_guardado, 0)
+            const concluido = o.valor_guardado >= o.valor_alvo
             return (
               <Card key={o.id}>
                 <CardContent className="pt-4">
@@ -173,7 +175,7 @@ export default function Objetivos({ dados }: Props) {
                         aria-hidden="true"
                         className="flex size-11 items-center justify-center rounded-full bg-emerald-50 text-xl"
                       >
-                        {o.icone}
+                        {o.emoji}
                       </span>
                       <div>
                         <p className="text-sm font-semibold text-slate-900">{o.nome}</p>
@@ -213,7 +215,7 @@ export default function Objetivos({ dados }: Props) {
                   />
                   <div className="mt-1 flex items-center justify-between text-xs">
                     <span className="font-medium text-emerald-700">
-                      {moeda(o.guardado)} guardado
+                      {moeda(o.valor_guardado)} guardado
                     </span>
                     <span className="text-slate-400">{Math.round(pct)}%</span>
                   </div>
@@ -341,11 +343,11 @@ export default function Objetivos({ dados }: Props) {
                     key={i}
                     type="button"
                     role="radio"
-                    aria-checked={form.icone === i}
-                    onClick={() => setForm((f) => ({ ...f, icone: i }))}
+                    aria-checked={form.emoji === i}
+                    onClick={() => setForm((f) => ({ ...f, emoji: i }))}
                     className={cn(
                       'flex size-10 items-center justify-center rounded-lg border text-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                      form.icone === i ? 'border-emerald-500 bg-emerald-50' : 'border-slate-200',
+                      form.emoji === i ? 'border-emerald-500 bg-emerald-50' : 'border-slate-200',
                     )}
                   >
                     {i}

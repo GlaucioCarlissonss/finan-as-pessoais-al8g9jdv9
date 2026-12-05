@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-05T01:38:35.204Z",
+  "generatedAt": "2026-12-05T01:51:59.554Z",
   "collections": [
     {
       "name": "users",
@@ -610,6 +610,13 @@
           "required": false,
           "system": false,
           "autodateTriggers": ["onCreate", "onUpdate"]
+        },
+        {
+          "name": "pai_id",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "categorias_user"
         }
       ],
       "indexes": ["CREATE INDEX idx_categ_user ON categorias_user (user_id, tipo)"]

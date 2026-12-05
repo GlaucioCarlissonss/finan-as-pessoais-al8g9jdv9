@@ -1,6 +1,7 @@
 /* Cartões de crédito: cadastro (limite, fechamento, vencimento), limite
    disponível e fatura por mês. */
 import { useMemo, useState } from 'react'
+import type { FormEvent } from 'react'
 import { type DadosApp } from '@/hooks/useDados'
 import { criar, atualizar, remover, type Cartao, type Lancamento } from '@/lib/dados'
 import { moeda, deslocarMes, rotuloMes } from '@/lib/format'
@@ -85,7 +86,7 @@ export default function Cartoes({ dados, mes, onMes }: Props) {
     return Object.keys(e).length === 0
   }
 
-  async function salvar(ev: React.FormEvent) {
+  async function salvar(ev: FormEvent) {
     ev.preventDefault()
     if (salvando || !validar()) return
     setSalvando(true)

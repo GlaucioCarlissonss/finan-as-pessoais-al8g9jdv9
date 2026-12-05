@@ -1,6 +1,7 @@
 /* Orçamentos: limite mensal por categoria, planejado vs realizado com
    barra de progresso verde/amarela/vermelha e valor excedente. */
 import { useMemo, useState } from 'react'
+import type { FormEvent } from 'react'
 import { type DadosApp } from '@/hooks/useDados'
 import { criar, atualizar, remover, type Lancamento, type Orcamento } from '@/lib/dados'
 import { moeda, deslocarMes, rotuloMes } from '@/lib/format'
@@ -67,12 +68,12 @@ export default function Orcamentos({ dados, mes, onMes }: Props) {
       .filter((o) => o.mes === mes)
       .map((o) => {
         const realizado = despesasDoMes.get(o.categoria_id) || 0
-        const pct = o.valor > 0 ? (realizado / o.valor) * 100 : 0
+        const pct = o.valor_limite > 0 ? (realizado / o.valor_limite) * 100 : 0
         return {
           orc: o,
           realizado,
           pct,
-          nivel: pct >= 100 ? 'excedido' : pct >= 80 ? 'atencao' : 'ok',
+          nivel: (pct >= 100 ? 'excedido' : pct >= 80 ? 'atencao' : 'ok') as Linha['nivel'],
         }
       })
       .sort((a, b) => b.pct - a.pct)
@@ -89,12 +90,12 @@ export default function Orcamentos({ dados, mes, onMes }: Props) {
   function abrirEdicao(o: Orcamento) {
     setEditando(o)
     setCategoria(o.categoria_id)
-    setValor(String(o.valor))
+    setValor(String(o.valor_limite))
     setErro('')
     setAberto(true)
   }
 
-  async function salvar(ev: React.FormEvent) {
+  async function salvar(ev: FormEvent) {
     ev.preventDefault()
     if (salvando) return
     const v = Number(valor.replace(',', '.'))
@@ -115,9 +116,9 @@ export default function Orcamentos({ dados, mes, onMes }: Props) {
     }
     setSalvando(true)
     try {
-      const payload = { mes, categoria_id: categoria, valor: v }
-      if (editando) await atualizar('orcamentos_user', editando.id, payload)
-      else await criar('orcamentos_user', payload)
+      const payload = { mes, categoria_id: categoria, valor_limite: v }
+      if (editando) await atualizar('orcamentos', editando.id, payload)
+      else await criar('orcamentos', payload)
       setAberto(false)
       await recarregar()
     } catch {
@@ -130,7 +131,7 @@ export default function Orcamentos({ dados, mes, onMes }: Props) {
   async function confirmarExcluir() {
     if (!excluir) return
     try {
-      await remover('orcamentos_user', excluir.id)
+      await remover('orcamentos', excluir.id)
       setExcluir(null)
       await recarregar()
     } catch {
@@ -138,7 +139,7 @@ export default function Orcamentos({ dados, mes, onMes }: Props) {
     }
   }
 
-  const totalPlanejado = linhas.reduce((s, l) => s + l.orc.valor, 0)
+  const totalPlanejado = linhas.reduce((s, l) => s + l.orc.valor_limite, 0)
   const totalRealizado = linhas.reduce((s, l) => s + l.realizado, 0)
 
   return (
@@ -215,7 +216,7 @@ export default function Orcamentos({ dados, mes, onMes }: Props) {
         <ul role="list" className="space-y-3">
           {linhas.map(({ orc, realizado, pct, nivel }) => {
             const cat = categorias.find((c) => c.id === orc.categoria_id)
-            const excedente = realizado - orc.valor
+            const excedente = realizado - orc.valor_limite
             return (
               <li key={orc.id}>
                 <Card>
@@ -233,7 +234,7 @@ export default function Orcamentos({ dados, mes, onMes }: Props) {
                           {cat?.nome || 'Categoria removida'}
                         </p>
                         <p className="text-xs text-slate-500">
-                          {moeda(realizado)} de {moeda(orc.valor)}
+                          {moeda(realizado)} de {moeda(orc.valor_limite)}
                           {nivel === 'excedido' && (
                             <span className="font-semibold text-rose-600">
                               {' '}

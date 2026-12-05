@@ -84,6 +84,9 @@ export function useDados(): DadosApp {
   }
 }
 
+/** Resumo de um período (reexportado para as telas que importam daqui). */
+export { resumoMes } from '@/lib/format'
+
 /** Saldo atual de uma conta: inicial + receitas pagas − despesas pagas nela. */
 export function saldoConta(conta: Conta, lancamentos: Lancamento[]): number {
   let saldo = conta.saldo_inicial || 0

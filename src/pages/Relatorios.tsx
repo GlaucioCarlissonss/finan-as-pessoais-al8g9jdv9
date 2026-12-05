@@ -128,7 +128,7 @@ export default function Relatorios({ dados, mes, onMes }: Props) {
         l.pago ? 'sim' : 'não',
         conta ? conta.nome : '',
         cartao ? cartao.nome : '',
-        `"${l.tags.join(', ')}"`,
+        `"${l.tags || ''}"`,
       ].join(';')
     })
     const csv = '\uFEFF' + [cabecalho, ...corpo].join('\n')

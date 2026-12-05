@@ -1,5 +1,6 @@
 /* Contas: carteiras manuais (o usuário digita o saldo inicial) com CRUD. */
 import { useState } from 'react'
+import type { FormEvent } from 'react'
 import { type DadosApp, saldoConta } from '@/hooks/useDados'
 import { criar, atualizar, remover, type Conta } from '@/lib/dados'
 import { moeda } from '@/lib/format'
@@ -27,7 +28,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Loader2, Pencil, Plus, Trash2, Wallet } from 'lucide-react'
 
-type Props = { dados: DadosApp; mes: string; onNovo: () => void }
+type Props = { dados: DadosApp }
 
 const VAZIA = { nome: '', saldo_inicial: '', cor: '#0ea5e9' }
 
@@ -64,7 +65,7 @@ export default function Contas({ dados }: Props) {
     return Object.keys(e).length === 0
   }
 
-  async function salvar(ev: React.FormEvent) {
+  async function salvar(ev: FormEvent) {
     ev.preventDefault()
     if (salvando || !validar()) return
     setSalvando(true)
@@ -74,8 +75,8 @@ export default function Contas({ dados }: Props) {
         saldo_inicial: Number(form.saldo_inicial.replace(',', '.') || 0),
         cor: form.cor,
       }
-      if (editando) await atualizar('contas_user', editando.id, payload)
-      else await criar('contas_user', payload)
+      if (editando) await atualizar('contas', editando.id, payload)
+      else await criar('contas', payload)
       setAberto(false)
       await recarregar()
     } catch {
@@ -88,7 +89,7 @@ export default function Contas({ dados }: Props) {
   async function confirmarExcluir() {
     if (!excluir) return
     try {
-      await remover('contas_user', excluir.id)
+      await remover('contas', excluir.id)
       setExcluir(null)
       await recarregar()
     } catch {
