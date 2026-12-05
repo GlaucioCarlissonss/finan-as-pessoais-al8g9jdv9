@@ -42,7 +42,7 @@ routerAdd('GET', API_BASE_PATH + 'docs', (e) => {
         },
         mapeamento: {
           descricao:
-            'fontes = coleção contas; receitas = lancamentos_user com tipo="receita"; despesas = lancamentos_user com tipo="despesa".',
+            'fontes = coleção contas; receitas = lancamentos_user com tipo="receita"; despesas = lancamentos_user com tipo="despesa"; recorrentes = coleção recorrentes (modelos que o cron diário transforma em lançamentos automáticos, rastreados pelo campo recorrente_id em lancamentos_user).',
           camposIgnorados: ['formaPagamento', 'recorrencia'],
           anexo: {
             descricao:
@@ -246,6 +246,82 @@ routerAdd('GET', API_BASE_PATH + 'docs', (e) => {
               404: 'fonte não encontrada',
               409: 'Não é possível excluir: existem lançamentos vinculados a esta fonte.',
             },
+          },
+          {
+            metodo: 'GET',
+            caminho: '/backend/v1/api/recorrentes',
+            descricao:
+              'Lista os modelos de lançamentos recorrentes (gerados automaticamente pelo cron diário).',
+            query: {
+              limit: 'int, default 50, máx 200',
+              offset: 'int, default 0',
+              ativo: 'true|false — filtra por modelos ativos/inativos',
+              frequencia: 'semanal|mensal|anual — filtra pela frequência',
+            },
+            body: {},
+            headers: headerChave,
+            resposta: {
+              success: true,
+              data: '[modelos recorrentes: user_id, descricao, valor, tipo, categoria_id, conta_id, cartao_id, frequencia, data_inicial, proxima_geracao, ativo]',
+              total: 'contagem total',
+            },
+            erros: {},
+          },
+          {
+            metodo: 'POST',
+            caminho: '/backend/v1/api/recorrentes',
+            descricao:
+              'Cria um modelo de lançamento recorrente. proxima_geracao começa na data_inicial; o cron diário cria os lançamentos quando chegar o dia (idempotente: um modelo não gera dois lançamentos na mesma data).',
+            body: {
+              descricao: 'string, obrigatório',
+              valor: 'número, obrigatório, > 0',
+              data: 'data (AAAA-MM-DD) da primeira geração, obrigatório',
+              frequencia: 'obrigatório (semanal|mensal|anual)',
+              tipo: 'opcional (receita|despesa)',
+              fonteId: 'opcional, id de uma conta existente (contas)',
+              categoria: 'opcional, id de categoria existente (categorias_user)',
+              cartaoId: 'opcional, id de cartão existente (cartoes_fatura)',
+              ativo: 'opcional, boolean (default true)',
+            },
+            headers: headerChave,
+            resposta: { success: true, data: 'modelo criado (com proxima_geracao calculada)' },
+            erros: {
+              400: 'campos ausentes/inválidos, frequencia/tipo fora da lista, fonte/categoria/cartão inexistente ou usuário padrão inexistente',
+            },
+          },
+          {
+            metodo: 'PUT',
+            caminho: '/backend/v1/api/recorrentes',
+            descricao: 'Atualiza um modelo de lançamento recorrente existente.',
+            body: {
+              id: 'string, obrigatório',
+              descricao: 'opcional',
+              valor: 'opcional, número > 0',
+              data: 'opcional (AAAA-MM-DD) — atualiza data_inicial',
+              frequencia: 'opcional (semanal|mensal|anual)',
+              tipo: 'opcional (receita|despesa)',
+              fonteId: 'opcional, id de conta existente; string vazia limpa o campo',
+              categoria: 'opcional, id de categoria; string vazia limpa o campo',
+              cartaoId: 'opcional, id de cartão; string vazia limpa o campo',
+              ativo: 'opcional, boolean — false impede a geração de novos lançamentos',
+            },
+            headers: headerChave,
+            resposta: { success: true, data: 'modelo atualizado' },
+            erros: { 400: 'id ausente ou dado inválido', 404: 'modelo recorrente não encontrado' },
+          },
+          {
+            metodo: 'DELETE',
+            caminho: '/backend/v1/api/recorrentes',
+            descricao:
+              'Exclui um modelo de lançamento recorrente (os lançamentos já gerados permanecem).',
+            body: { id: 'string, obrigatório (ou query param id)' },
+            headers: headerChave,
+            resposta: {
+              success: true,
+              data: null,
+              mensagem: 'Lançamento recorrente excluído com sucesso.',
+            },
+            erros: { 400: 'id ausente', 404: 'modelo recorrente não encontrado' },
           },
         ],
       },
