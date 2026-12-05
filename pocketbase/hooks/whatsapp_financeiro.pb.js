@@ -107,15 +107,16 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
         mapa = {}
       }
     }
-    if (mapa[instancia]) {
-      try {
-        return $app.findAuthRecordByEmail('users', mapa[instancia])
-      } catch (_) {
-        return null
-      }
+    // Só o mapa explícito decide de quem é a mensagem. Sem mapa o webhook NÃO
+    // grava: a versão anterior usava "primeiro usuário do banco" e gravou na
+    // conta errada (teste@financas.app) em vez da conta com a base.
+    var email = mapa[instancia] || ''
+    if (!email) return null
+    try {
+      return $app.findAuthRecordByEmail('users', email)
+    } catch (_) {
+      return null
     }
-    var us = $app.findRecordsByFilter('users', '', 'created', 1, 0)
-    return us.length > 0 ? us[0] : null
   }
   var contaDe = function (uid) {
     var cs = $app.findRecordsByFilter('contas', 'user_id = "' + aspas(uid) + '"', 'created', 1, 0)
@@ -333,6 +334,21 @@ routerAdd('GET', '/backend/v1/whatsapp/diagnostico', (e) => {
     ok: true,
     chave_configurada: temChave,
     rota: '/backend/v1/whatsapp/webhook',
+    mapa_configurado: ($os.getenv('WHATSAPP_FIN_USUARIOS') || '') !== '',
+    contas: (function () {
+      var lista = []
+      try {
+        var us = $app.findRecordsByFilter('users', '', 'created', 50, 0)
+        for (var u = 0; u < us.length; u++) {
+          var q = 0
+          try {
+            q = $app.countRecords('lancamentos_user', 'user_id = "' + us[u].id + '"')
+          } catch (_) {}
+          lista.push({ email: us[u].getString('email'), user_id: us[u].id, lancamentos: q })
+        }
+      } catch (_) {}
+      return lista
+    })(),
     lancamentos_total: total,
     lancamentos_whatsapp: whats,
     entradas_whatsapp: entradas,
