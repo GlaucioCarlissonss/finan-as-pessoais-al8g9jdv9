@@ -14,9 +14,12 @@ routerAdd('POST', '/backend/v1/ingest', (e) => {
     })
   }
   const recebida = e.request.header.get('X-Ingest-Key') || ''
-  // Comparação por hash, não por ===: não vaza o tamanho nem o prefixo da chave.
+  // Comparação por hash, não por ===: não vaza tamanho nem prefixo da chave.
   if (!recebida || $security.sha256(recebida) !== $security.sha256(esperado)) {
-    return e.json(401, { erro: 'Chave de ingestão ausente ou inválida.', campo: 'X-Ingest-Key' })
+    return e.json(401, {
+      erro: 'Chave de ingestão ausente ou inválida.',
+      campo: 'X-Ingest-Key',
+    })
   }
 
   const falha = (campo, msg) => e.json(400, { erro: msg, campo: campo })
@@ -29,13 +32,15 @@ routerAdd('POST', '/backend/v1/ingest', (e) => {
   if (!email) return falha('user_email', 'Informe o e-mail do usuário dono do lançamento.')
 
   const chave = txt(body.chave_externa)
-  if (!chave)
+  if (!chave) {
     return falha(
       'chave_externa',
       'chave_externa é obrigatória: é o que impede o lançamento duplicado.',
     )
-  if (chave.length > 200)
+  }
+  if (chave.length > 200) {
     return falha('chave_externa', 'chave_externa aceita no máximo 200 caracteres.')
+  }
 
   const dataBruta = txt(body.data)
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dataBruta)) {
@@ -62,8 +67,9 @@ routerAdd('POST', '/backend/v1/ingest', (e) => {
   }
   const valor =
     typeof valorBruto === 'number' ? valorBruto : parseFloat(txt(valorBruto).replace(',', '.'))
-  if (!isFinite(valor) || isNaN(valor))
+  if (!isFinite(valor) || isNaN(valor)) {
     return falha('valor', 'valor deve ser um número (ex.: 123.45).')
+  }
   if (valor === 0) return falha('valor', 'valor não pode ser zero.')
 
   const fluxo = txt(body.fluxo).toUpperCase()
@@ -85,14 +91,14 @@ routerAdd('POST', '/backend/v1/ingest', (e) => {
   const cartao = txt(body.cartao)
   const estabelecimento = txt(body.estabelecimento)
 
-  const fonteBruta = txt(body.fonte) || 'externa'
-  if (!/^[a-zA-Z0-9_-]{1,40}$/.test(fonteBruta)) {
+  const fonteBruta = txt(body.fonte).toLowerCase() || 'externa'
+  if (!/^[a-z0-9_-]{1,40}$/.test(fonteBruta)) {
     return falha(
       'fonte',
       'fonte aceita apenas letras, números, hífen e underline (ex.: whatsapp, n8n).',
     )
   }
-  const origem = 'api:' + fonteBruta.toLowerCase()
+  const origem = 'api:' + fonteBruta
 
   let pago = true
   if (body.pago !== undefined && body.pago !== null) {
@@ -113,10 +119,9 @@ routerAdd('POST', '/backend/v1/ingest', (e) => {
   let categoriaId = ''
   const categoriaNome = txt(body.categoria_nome)
   if (categoriaNome) {
-    const seguro = categoriaNome.replace(/["\\]/g, '')
     let cats = []
     try {
-      cats = $app.findRecordsByFilter('categorias', 'nome = "' + seguro + '"', '', 1, 0)
+      cats = $app.findRecordsByFilter('categorias', 'nome = {:nome}', '', 1, 0, categoriaNome)
     } catch (_) {
       cats = []
     }
@@ -130,20 +135,27 @@ routerAdd('POST', '/backend/v1/ingest', (e) => {
   }
 
   // Idempotência: mesma chave_externa do mesmo usuário = mesmo lançamento.
-  const chaveSegura = chave.replace(/["\\]/g, '')
+  // Filtro parametrizado e comparação EXATA da chave em JS: sem isso, uma
+  // chave com aspas colidiria com outra depois da limpeza de caracteres.
   const jaExiste = () => {
+    let achados = []
     try {
-      const achados = $app.findRecordsByFilter(
+      achados = $app.findRecordsByFilter(
         'lancamentos',
-        'user_id = "' + user.id + '" && chave_externa = "' + chaveSegura + '"',
+        'user_id = {:uid} && chave_externa = {:chave}',
         '',
-        1,
+        5,
         0,
+        user.id,
+        chave,
       )
-      return achados && achados.length > 0 ? achados[0] : null
     } catch (_) {
       return null
     }
+    for (let i = 0; i < achados.length; i++) {
+      if (achados[i].getString('chave_externa') === chave) return achados[i]
+    }
+    return null
   }
 
   const existente = jaExiste()
@@ -192,7 +204,7 @@ routerAdd('POST', '/backend/v1/ingest', (e) => {
   rec.set('pago', pago)
   rec.set('origem', origem)
   rec.set('chave_externa', chave)
-  rec.set('fonte', fonteBruta.toLowerCase())
+  rec.set('fonte', fonteBruta)
   if (categoriaId) rec.set('categoria', categoriaId)
 
   try {
@@ -202,7 +214,12 @@ routerAdd('POST', '/backend/v1/ingest', (e) => {
     // segunda. Nesse caso a resposta certa é "duplicado", não erro.
     const deNovo = jaExiste()
     if (deNovo) {
-      return e.json(200, { duplicado: true, id: deNovo.id, origem: deNovo.getString('origem') })
+      return e.json(200, {
+        duplicado: true,
+        id: deNovo.id,
+        origem: deNovo.getString('origem'),
+        chave_externa: chave,
+      })
     }
     $app
       .logger()
