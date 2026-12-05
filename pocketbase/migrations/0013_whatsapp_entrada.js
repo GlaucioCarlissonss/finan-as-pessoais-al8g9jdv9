@@ -5,6 +5,8 @@
 //    reconstruiu tudo em `lancamentos_user` e deixou o campo para trás.
 //    Índice PARCIAL (WHERE chave_externa != '') porque lançamento manual e o
 //    import de 2026 não têm chave: sem o WHERE todos colidiriam em ''.
+//    O nome do índice tem sufixo _wa porque `idx_lanc_user_chave` já existe em
+//    `lancamentos` e o PocketBase recusa nome repetido entre coleções.
 //
 // 2) entradas_whatsapp — a mensagem crua, para conferência e rastreio.
 //    Uma linha por mensagem (evolution_id único). `lancamento_id` aponta para o
@@ -26,7 +28,7 @@ migrate(
     if (!lanc.fields.getByName('fonte')) {
       lanc.fields.add(new TextField({ name: 'fonte', max: 40 }))
     }
-    lanc.addIndex('idx_lanc_user_chave', true, 'user_id, chave_externa', "chave_externa != ''")
+    lanc.addIndex('idx_lanc_user_chave_wa', true, 'user_id, chave_externa', "chave_externa != ''")
     // 3) dono obrigatório na criação (a API escreve como superuser e não passa
     //    por esta regra; a regra protege o caminho do app e da API REST).
     lanc.createRule = "@request.auth.id != '' && @request.body.user_id = @request.auth.id"
@@ -95,7 +97,7 @@ migrate(
 
     const lanc = app.findCollectionByNameOrId('lancamentos_user')
     try {
-      lanc.removeIndex('idx_lanc_user_chave')
+      lanc.removeIndex('idx_lanc_user_chave_wa')
     } catch (_) {}
     try {
       lanc.fields.removeByName('chave_externa')
