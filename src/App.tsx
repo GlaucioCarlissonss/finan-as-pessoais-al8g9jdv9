@@ -1,29 +1,111 @@
-/* Main App Component - Handles routing (using react-router-dom), query client and other providers - use this file to add all routes */
-import { BrowserRouter, Routes, Route } from 'react-router-dom'
-import { Toaster } from '@/components/ui/toaster'
-import { Toaster as Sonner } from '@/components/ui/sonner'
-import { TooltipProvider } from '@/components/ui/tooltip'
-import Index from './pages/Index'
-import NotFound from './pages/NotFound'
-import Layout from './components/Layout'
+/* App: provedores, rotas e proteção por login. */
+import { useState } from 'react'
+import type { Lancamento } from '@/lib/dados'
+import { BrowserRouter, Route, Routes } from 'react-router-dom'
+import { ProvedorAuth, useAuth } from '@/hooks/useAuth'
+import { useDados } from '@/hooks/useDados'
+import { mesAtual } from '@/lib/format'
+import { AppLayout } from '@/components/AppLayout'
+import Auth from '@/pages/Auth'
+import Dashboard from '@/pages/Dashboard'
+import Lancamentos from '@/pages/Lancamentos'
+import Contas from '@/pages/Contas'
+import Cartoes from '@/pages/Cartoes'
+import Categorias from '@/pages/Categorias'
+import Orcamentos from '@/pages/Orcamentos'
+import Objetivos from '@/pages/Objetivos'
+import Relatorios from '@/pages/Relatorios'
+import NotFound from '@/pages/NotFound'
+import { ModalLancamento } from '@/components/ModalLancamento'
+import { SpinnerCentral } from '@/components/SpinnerCentral'
 
-// ONLY IMPORT AND RENDER WORKING PAGES, NEVER ADD PLACEHOLDER COMPONENTS OR PAGES IN THIS FILE
-// AVOID REMOVING ANY CONTEXT PROVIDERS FROM THIS FILE (e.g. TooltipProvider, Toaster, Sonner)
+type PropsTela = {
+  dados: ReturnType<typeof useDados>
+  mes: string
+  onMes: (m: string) => void
+  onNovo: () => void
+  onEditar: (l: Lancamento) => void
+}
 
-const App = () => (
-  <BrowserRouter>
-    <TooltipProvider>
-      <Toaster />
-      <Sonner />
+function AppInterno() {
+  const { usuario, carregandoSessao } = useAuth()
+  const dados = useDados()
+  const [mes, setMes] = useState(mesAtual())
+  const [modalAberto, setModalAberto] = useState(false)
+  const [editando, setEditando] = useState<Lancamento | null>(null)
+
+  if (carregandoSessao) return <SpinnerCentral rotulo="Carregando…" />
+  if (!usuario) return <Auth />
+  if (dados.carregando) return <SpinnerCentral rotulo="Carregando seus dados…" />
+
+  const abrirNovo = () => {
+    setEditando(null)
+    setModalAberto(true)
+  }
+  const abrirEdicao = (l: Lancamento) => {
+    setEditando(l)
+    setModalAberto(true)
+  }
+
+  const propsTela: PropsTela = {
+    dados,
+    mes,
+    onMes: setMes,
+    onNovo: abrirNovo,
+    onEditar: abrirEdicao,
+  }
+
+  return (
+    <>
       <Routes>
-        <Route element={<Layout />}>
-          <Route path="/" element={<Index />} />
-          {/* ADD ALL CUSTOM ROUTES MUST BE ADDED HERE */}
+        <Route element={<AppLayout />}>
+          <Route
+            path="/"
+            element={
+              <Dashboard dados={dados} mes={mes} onNovo={abrirNovo} onEditar={abrirEdicao} />
+            }
+          />
+          <Route path="/lancamentos" element={<Lancamentos {...propsTela} />} />
+          <Route path="/contas" element={<Contas dados={dados} />} />
+          <Route
+            path="/cartoes"
+            element={<Cartoes dados={dados} mes={mes} onNovo={abrirNovo} onEditar={abrirEdicao} />}
+          />
+          <Route path="/categorias" element={<Categorias dados={dados} />} />
+          <Route
+            path="/orcamentos"
+            element={<Orcamentos dados={dados} mes={mes} onMes={setMes} />}
+          />
+          <Route
+            path="/objetivos"
+            element={<Objetivos dados={dados} mes={mes} onNovo={abrirNovo} />}
+          />
+          <Route
+            path="/relatorios"
+            element={<Relatorios dados={dados} mes={mes} onMes={setMes} />}
+          />
+          <Route path="*" element={<NotFound />} />
         </Route>
-        <Route path="*" element={<NotFound />} />
       </Routes>
-    </TooltipProvider>
-  </BrowserRouter>
-)
+      <ModalLancamento
+        aberto={modalAberto}
+        onAberto={setModalAberto}
+        categorias={dados.categorias}
+        contas={dados.contas}
+        cartoes={dados.cartoes}
+        original={editando}
+        onSalvo={dados.recarregar}
+      />
+    </>
+  )
+}
 
-export default App
+export default function App() {
+  return (
+    <ProvedorAuth>
+      <BrowserRouter>
+        <AppInterno />
+      </BrowserRouter>
+    </ProvedorAuth>
+  )
+}
