@@ -176,11 +176,7 @@ export function AppLayout({
                 </NavLink>
               </DropdownMenuItem>
               <DropdownMenuSeparator />
-              <DropdownMenuItem
-                variant="destructive"
-                onClick={sair}
-                className="text-rose-600 focus:text-rose-700"
-              >
+              <DropdownMenuItem onClick={sair} className="text-rose-600 focus:text-rose-700">
                 <LogOut aria-hidden="true" className="size-4" />
                 Sair
               </DropdownMenuItem>
