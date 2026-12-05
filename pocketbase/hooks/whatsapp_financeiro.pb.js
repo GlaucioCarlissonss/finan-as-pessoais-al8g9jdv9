@@ -295,18 +295,18 @@ routerAdd('GET', '/backend/v1/whatsapp/diagnostico', (e) => {
   var total = 0
   var whats = 0
   try {
-    total = $app.countRecords('lancamentos_user')
-  } catch (_) {}
-  try {
-    whats = $app.countRecords('lancamentos_user', 'fonte = "whatsapp"')
+    whats = $app.findRecordsByFilter('lancamentos_user', 'fonte = "whatsapp"', '', 5000, 0).length
   } catch (_) {}
   var entradas = 0
   var naoEntendidas = 0
   try {
-    entradas = $app.countRecords('entradas_whatsapp')
-  } catch (_) {}
-  try {
-    naoEntendidas = $app.countRecords('entradas_whatsapp', 'status = "nao_entendido"')
+    naoEntendidas = $app.findRecordsByFilter(
+      'entradas_whatsapp',
+      'status = "nao_entendido"',
+      '',
+      5000,
+      0,
+    ).length
   } catch (_) {}
   // Última linha recebida pelo WhatsApp — prova de persistência (sem o texto).
   var ultima = null
