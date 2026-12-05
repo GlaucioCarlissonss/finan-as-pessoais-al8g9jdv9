@@ -18,9 +18,11 @@ import Relatorios from '@/pages/Relatorios'
 import DashboardFinanceiro from '@/pages/DashboardFinanceiro'
 import Configuracoes from '@/pages/Configuracoes'
 import CentralAjuda from '@/pages/CentralAjuda'
+import Recorrentes from '@/pages/Recorrentes'
 import NotFound from '@/pages/NotFound'
 import { ModalLancamento } from '@/components/ModalLancamento'
 import { SpinnerCentral } from '@/components/SpinnerCentral'
+import { Toaster } from '@/components/ui/toaster'
 
 type PropsTela = {
   dados: ReturnType<typeof useDados>
@@ -76,6 +78,10 @@ function AppInterno() {
           />
           <Route path="/objetivos" element={<Objetivos dados={dados} />} />
           <Route
+            path="/recorrentes"
+            element={<Recorrentes categorias={dados.categorias} contas={dados.contas} />}
+          />
+          <Route
             path="/relatorios"
             element={<Relatorios dados={dados} mes={mes} onMes={setMes} />}
           />
@@ -94,6 +100,7 @@ function AppInterno() {
         original={editando}
         onSalvo={dados.recarregar}
       />
+      <Toaster />
     </>
   )
 }

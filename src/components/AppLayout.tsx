@@ -34,6 +34,7 @@ import {
   LogOut,
   Menu,
   PiggyBank,
+  Repeat,
   Settings,
   Table2,
   Target,
@@ -51,6 +52,7 @@ export const ROTAS = [
   { to: '/objetivos', rotulo: 'Objetivos', icone: PiggyBank },
   { to: '/relatorios', rotulo: 'Relatórios', icone: BarChart3 },
   { to: '/dashboard-financeiro', rotulo: 'Dashboard Financeiro', icone: Table2 },
+  { to: '/recorrentes', rotulo: 'Recorrentes', icone: Repeat },
   { to: '/configuracoes', rotulo: 'Configurações', icone: Settings },
   { to: '/ajuda', rotulo: 'Central de Ajuda', icone: CircleHelp },
 ] as const
