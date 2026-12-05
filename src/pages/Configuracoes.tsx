@@ -122,11 +122,11 @@ export default function Configuracoes() {
               aria-pressed={tema === 'escuro'}
               className={cn(
                 'flex w-full items-center justify-between rounded-xl border p-3 text-left text-sm font-medium text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                tema === 'escuro' ? 'border-emerald-500 bg-emerald-50' : 'base-200',
+                tema === 'escuro' ? 'border-emerald-500 bg-emerald-50' : 'border-slate-200',
               )}
             >
               <span className="flex items-center gap-2">
-                <Moon aria-hidden="theme === 'escuro' ? 'size-4' : 'size-4'" /> Escuro
+                <Moon aria-hidden="true" className="size-4" /> Escuro
               </span>
               {tema === 'escuro' && (
                 <span className="text-xs font-bold text-emerald-600">Ativo</span>

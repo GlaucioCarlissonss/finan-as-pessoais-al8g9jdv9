@@ -2,7 +2,7 @@
    navegável, sidebar com botão "+ Novo" no topo, avatar com menu Sair,
    navegação inferior no mobile. O mês selecionado vive no App. */
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useAuth } from '@/hooks/useAuth'
 import { deslocarMes, nomeMes } from '@/lib/format'
 import { Button } from '@/components/ui/button'

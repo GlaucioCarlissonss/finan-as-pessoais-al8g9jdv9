@@ -1,14 +1,14 @@
 /* Página Início (Dashboard), visual Mobills: seletor de mês no topo,
    4 cards com ícones coloridos, donuts de despesas/receitas por categoria
-   e blocos de apoio (lançamentos recentes, orçamentos, objetivos). */
-import { useMemo, useState, useEffect } from 'react'
+   e blocos de apoio (lançamentos recentes, orçamentos, "ainda posso gastar"). */
+import { useMemo } from 'react'
 import type { useDados } from '@/hooks/useDados'
-import { moeda, rotuloMesCurto, nomeMes, deslocarMes } from '@/lib/format'
-import { resumoMes } from '@/hooks/useDados'
+import { deslocarMes, moeda, nomeMes, rotuloMesCurto, semaforo } from '@/lib/format'
+import { saldoTotal } from '@/hooks/useDados'
 import { faturaAberta, faturasDoCartao } from '@/lib/fatura'
 import type { Lancamento } from '@/lib/dados'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent } from '@/components/ui/card'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -19,39 +19,415 @@ import {
   ChartContainer,
   ChartTooltip,
   ChartTooltipContent,
-  ChartLegend,
-  ChartLegendContent,
+  type ChartConfig,
 } from '@/components/ui/chart'
-import { PieChart, Pie, Cell } from 'recharts'
+import { Pie, PieChart, Cell } from 'recharts'
 import {
   ArrowDownCircle,
   ArrowUpCircle,
-  Calendar,
   ChevronDown,
+  ChevronRight,
   CreditCard,
-  Landmark,
-  Loader2,
-  Plus,
-  Trash2,
   Wallet,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import {
-  atualizarLancamento,
-  criarLancamento,
-  removerLancamento,
-  type ColecaoDado,
-} from '@/lib/dados'
-import { useToast } from '@/hooks/use-toast'
-import { toast as sonner } from 'sonner'
+import { LinhaLancamento } from '@/components/pecas'
 
 type Props = {
   dados: ReturnType<typeof useDados>
   mes: string
+  onMes: (m: string) => void
   onEditar: (l: Lancamento) => void
 }
 
-const CORES_GRAFICO = [
+/* Mergulho no passado: 12 meses para trás, do mês atual até o mais antigo. */
+function mesesAnteriores(mes: string): string[] {
+  const lista: string[] = []
+  for (let i = 0; i < 12; i++) lista.push(deslocarMes(mes, -i))
+  return lista
+}
+
+export default function Dashboard({ dados, mes, onMes, onEditar }: Props) {
+  const { lancamentos, contas, cartoes, orcamentos, categorias } = dados
+
+  const doMes = useMemo(() => lancamentos.filter((l) => l.data.startsWith(mes)), [lancamentos, mes])
+
+  const receitas = useMemo(() => doMes.filter((l) => l.tipo === 'receita'), [doMes])
+  const despesas = useMemo(() => doMes.filter((l) => l.tipo === 'despesa'), [doMes])
+
+  const totalReceitas = receitas.reduce((s, l) => s + l.valor, 0)
+  const totalDespesas = despesas.reduce((s, l) => s + l.valor, 0)
+  const saldoAtual = saldoTotal(contas, lancamentos)
+
+  /* Fatura aberta: compras no cartão ainda não pagas. */
+  const faturaAbertaTotal = cartoes.reduce((s, c) => s + faturaAberta(c, lancamentos), 0)
+  const faturasAbertas = useMemo(
+    () =>
+      cartoes
+        .map((c) => faturasDoCartao(c, lancamentos)[0])
+        .filter((f) => Boolean(f) && f.mes >= mes)
+        .map((f) => f.mes),
+    [cartoes, lancamentos, mes],
+  )
+
+  const despesasPorCategoria = useMemo(
+    () =>
+      porCategoria(
+        despesas,
+        'despesa',
+        (id) => categorias.find((c) => c.id === id)?.nome || 'Sem categoria',
+      ),
+    [despesas, categorias],
+  )
+
+  const receitasPorCategoria = useMemo(
+    () =>
+      porCategoria(
+        receitas,
+        'receita',
+        (id) => categorias.find((c) => c.id === id)?.nome || 'Sem categoria',
+      ),
+    [receitas, categorias],
+  )
+
+  const configDespesas: ChartConfig = useMemo(
+    () => mapearConfig(despesasPorCategoria),
+    [despesasPorCategoria],
+  )
+  const configReceitas: ChartConfig = useMemo(
+    () => mapearConfig(receitasPorCategoria),
+    [receitasPorCategoria],
+  )
+
+  /* Orçamentos do mês (recorrentes ou do próprio mês), com realizado. */
+  const orcamentosAtivos = useMemo(
+    () =>
+      orcamentos
+        .filter((o) => !o.mes || o.mes === mes)
+        .map((o) => {
+          const cat = categorias.find((c) => c.id === o.categoria_id)
+          const realizado = despesas
+            .filter((l) => l.categoria_id === o.categoria_id)
+            .reduce((s, l) => s + l.valor, 0)
+          return {
+            id: o.id,
+            nome: cat?.nome || 'Sem categoria',
+            cor: cat?.cor || '#94a3b8',
+            realizado,
+            limite: o.valor_limite,
+          }
+        }),
+    [orcamentos, categorias, despesas, mes],
+  )
+  const limiteTotal = orcamentosAtivos.reduce((s, o) => s + o.limite, 0)
+  const realizadoTotal = orcamentosAtivos.reduce((s, o) => s + o.realizado, 0)
+  const aindaPossoGastar = limiteTotal - realizadoTotal
+
+  /* Últimos lançamentos: 5 mais recentes (de qualquer mês). */
+  const ultimos = useMemo(() => lancamentos.slice(0, 5), [lancamentos])
+
+  return (
+    <div className="space-y-6 p-4 md:p-6">
+      {/* Cabeçalho com seletor de mês centralizado */}
+      <div className="flex flex-col items-center gap-1">
+        <h1 className="text-2xl font-bold text-slate-900">Dashboard</h1>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              variant="outline"
+              className="min-h-11 gap-2 rounded-full px-5 font-semibold text-slate-700"
+              aria-label={`Mês selecionado: ${nomeMes(mes)}. Abrir seletor de mês`}
+              aria-haspopup="listbox"
+            >
+              {nomeMes(mes)}
+              <ChevronDown aria-hidden="true" className="size-4 opacity-60" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="center" className="max-h-72 overflow-y-auto">
+            {mesesAnteriores(mes).map((m) => (
+              <DropdownMenuItem
+                key={m}
+                onSelect={() => onMes(m)}
+                className={cn(m === mes && 'bg-slate-100 font-semibold')}
+              >
+                {nomeMes(m)}
+                {m === mes && <span className="sr-only"> (mês selecionado)</span>}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+
+      {/* 4 cards de resumo */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <Card className="p-4">
+          <div className="flex items-center gap-2">
+            <span className="flex size-9 items-center justify-center rounded-full bg-emerald-100">
+              <Wallet aria-hidden="true" className="size-5 text-emerald-600" />
+            </span>
+            <p className="text-xs font-medium text-slate-500">Saldo atual</p>
+          </div>
+          <p className="mt-2 text-xl font-bold tabular-nums text-slate-900">{moeda(saldoAtual)}</p>
+        </Card>
+
+        <Card className="p-4">
+          <div className="flex items-center gap-2">
+            <span className="flex size-9 items-center justify-center rounded-full bg-sky-100">
+              <ArrowUpCircle aria-hidden="true" className="size-5 text-sky-600" />
+            </span>
+            <p className="text-xs font-medium text-slate-500">Receitas</p>
+          </div>
+          <p className="mt-2 text-xl font-bold tabular-nums text-emerald-600">
+            {moeda(totalReceitas)}
+          </p>
+          <p className="mt-0.5 text-xs text-slate-500">{nomeMes(mes)}</p>
+        </Card>
+
+        <Card className="p-4">
+          <div className="flex items-center gap-2">
+            <span className="flex size-9 items-center justify-center rounded-full bg-rose-100">
+              <ArrowDownCircle aria-hidden="true" className="size-5 text-rose-600" />
+            </span>
+            <p className="text-xs font-medium text-slate-500">Despesas</p>
+          </div>
+          <p className="mt-2 text-xl font-bold tabular-nums text-rose-600">
+            {moeda(totalDespesas)}
+          </p>
+          <p className="mt-0.5 text-xs text-slate-500">{nomeMes(mes)}</p>
+        </Card>
+
+        <Card className="p-4">
+          <div className="flex items-center gap-2">
+            <span className="flex size-9 items-center justify-center rounded-full bg-violet-100">
+              <CreditCard aria-hidden="true" className="size-5 text-violet-600" />
+            </span>
+            <p className="text-xs font-medium text-slate-500">Cartão de crédito</p>
+          </div>
+          <p className="mt-2 text-xl font-bold tabular-nums text-violet-600">
+            {moeda(faturaAbertaTotal)}
+          </p>
+          <p className="mt-0.5 text-xs text-slate-500">
+            {faturasAbertas.length > 0
+              ? `${faturasAbertas.length === 1 ? 'fatura' : 'faturas'} ${faturasAbertas
+                  .map(rotuloMesCurto)
+                  .join(', ')} em aberto`
+              : 'nenhuma fatura em aberto'}
+          </p>
+        </Card>
+      </div>
+
+      {/* Donuts */}
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Donut
+          titulo="Despesas por categoria"
+          total={totalDespesas}
+          itens={despesasPorCategoria}
+          config={configDespesas}
+        />
+        <Donut
+          titulo="Receitas por categoria"
+          total={totalReceitas}
+          itens={receitasPorCategoria}
+          config={configReceitas}
+        />
+      </div>
+
+      {/* Ainda posso gastar + resumo dos orçamentos */}
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-base">Ainda posso gastar</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <p
+              className={cn(
+                'text-2xl font-bold tabular-nums',
+                aindaPossoGastar < 0 ? 'text-rose-600' : 'text-emerald-600',
+              )}
+            >
+              {moeda(aindaPossoGastar)}
+            </p>
+            <p className="text-xs text-slate-500">
+              {moeda(realizadoTotal)} gastos de {moeda(limiteTotal)} nos orçamentos de{' '}
+              {rotuloMesCurto(mes)}.
+            </p>
+            {orcamentosAtivos.length === 0 && (
+              <p className="text-sm text-slate-500">
+                Nenhum orçamento definido para este mês. Crie orçamentos na tela Orçamentos.
+              </p>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-base">Orçamentos do mês</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {orcamentosAtivos.length === 0 && (
+              <p className="text-sm text-slate-500">Nenhum orçamento definido para este mês.</p>
+            )}
+            {orcamentosAtivos.map((o) => {
+              const cor = semaforo(o.realizado, o.limite)
+              return (
+                <div key={o.id} className="space-y-1">
+                  <div className="flex items-center justify-between gap-2 text-sm">
+                    <span className="flex min-w-0 items-center gap-2">
+                      <span
+                        aria-hidden="true"
+                        className="size-2.5 shrink-0 rounded-full"
+                        style={{ backgroundColor: o.cor }}
+                      />
+                      <span className="truncate font-medium text-slate-700">{o.nome}</span>
+                    </span>
+                    <span className="shrink-0 tabular-nums text-slate-500">
+                      {moeda(o.realizado)} / {moeda(o.limite)}
+                    </span>
+                  </div>
+                  <div
+                    role="progressbar"
+                    aria-label={`Orçamento ${o.nome}: ${moeda(o.realizado)} de ${moeda(o.limite)}`}
+                    aria-valuenow={Math.round(o.realizado)}
+                    aria-valuemin={0}
+                    aria-valuemax={Math.round(o.limite)}
+                    className="h-2 overflow-hidden rounded-full bg-slate-100"
+                  >
+                    <div
+                      className={cn(
+                        'h-full rounded-full',
+                        cor === 'verde' && 'bg-emerald-500',
+                        cor === 'amarelo' && 'bg-amber-400',
+                        cor === 'vermelho' && 'bg-rose-500',
+                      )}
+                      style={{
+                        width: `${Math.min(100, o.limite ? (o.realizado / o.limite) * 100 : 100)}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+              )
+            })}
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Últimos lançamentos */}
+      <Card>
+        <CardHeader className="pb-2">
+          <CardTitle className="text-base">Últimos lançamentos</CardTitle>
+        </CardHeader>
+        <CardContent>
+          {ultimos.length === 0 ? (
+            <p className="py-6 text-center text-sm text-slate-500">
+              Nenhum lançamento registrado ainda.
+            </p>
+          ) : (
+            <ul role="list" className="divide-y divide-slate-100">
+              {ultimos.map((l) => (
+                <LinhaLancamento
+                  key={l.id}
+                  l={l}
+                  categorias={categorias}
+                  contas={contas}
+                  cartoes={cartoes}
+                  onEditar={onEditar}
+                />
+              ))}
+            </ul>
+          )}
+          <Button
+            asChild
+            variant="ghost"
+            size="sm"
+            className="mt-2 gap-1 text-emerald-600 hover:text-emerald-700"
+          >
+            <a href="/lancamentos">
+              Ver todos os lançamentos
+              <ChevronRight aria-hidden="true" className="size-4" />
+            </a>
+          </Button>
+        </CardContent>
+      </Card>
+    </div>
+  )
+}
+
+/* ---- Donut ---- */
+
+function Donut({
+  titulo,
+  total,
+  itens,
+  config,
+}: {
+  titulo: string
+  total: number
+  itens: { nome: string; valor: number; fill: string }[]
+  config: ChartConfig
+}) {
+  return (
+    <Card>
+      <CardHeader className="pb-0">
+        <CardTitle className="text-base">{titulo}</CardTitle>
+      </CardHeader>
+      <CardContent className="pt-2">
+        {itens.length === 0 ? (
+          <p className="py-10 text-center text-sm text-slate-500">Sem dados neste mês.</p>
+        ) : (
+          <div className="relative">
+            <ChartContainer config={config} className="mx-auto aspect-square max-h-64">
+              <PieChart>
+                <ChartTooltip cursor={false} content={<ChartTooltipContent hideLabel />} />
+                <Pie
+                  data={itens}
+                  dataKey="valor"
+                  nameKey="nome"
+                  innerRadius={60}
+                  outerRadius={95}
+                  strokeWidth={2}
+                >
+                  {itens.map((item) => (
+                    <Cell key={item.nome} fill={item.fill} />
+                  ))}
+                </Pie>
+              </PieChart>
+            </ChartContainer>
+            <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+              <span className="text-xs font-medium text-slate-500">Total</span>
+              <span className="text-base font-bold tabular-nums text-slate-900">
+                {moeda(total)}
+              </span>
+            </div>
+          </div>
+        )}
+        {itens.length > 0 && (
+          <ul role="list" className="mt-3 space-y-1.5">
+            {itens.slice(0, 6).map((item) => (
+              <li key={item.nome} className="flex items-center gap-2 text-xs">
+                <span
+                  aria-hidden="true"
+                  className="size-2.5 shrink-0 rounded-full"
+                  style={{ backgroundColor: item.fill }}
+                />
+                <span className="min-w-0 flex-1 truncate text-slate-600">{item.nome}</span>
+                <span className="shrink-0 font-semibold tabular-nums text-slate-800">
+                  {moeda(item.valor)}
+                </span>
+              </li>
+            ))}
+            {itens.length > 6 && (
+              <li className="text-xs text-slate-400">+ {itens.length - 6} outras categorias</li>
+            )}
+          </ul>
+        )}
+      </CardContent>
+    </Card>
+  )
+}
+
+/* ---- helpers ---- */
+
+const CORES = [
   '#3b82f6',
   '#22c55e',
   '#f59e0b',
@@ -74,83 +450,17 @@ function porCategoria(
   const mapa = new Map<string, number>()
   for (const l of lancamentos) {
     if (l.tipo !== tipo) continue
-    const nome = resolverNome(l.categoria_id) || 'Sem categoria'
+    const nome = resolverNome(l.categoria_id)
     mapa.set(nome, (mapa.get(nome) || 0) + l.valor)
   }
   return [...mapa.entries()]
     .map(([nome, valor]) => ({ nome, valor }))
     .sort((a, b) => b.valor - a.valor)
-    .map((d, i) => ({ ...d, fill: CORES_GRAFICO[i % CORES_GRAFICO.length] }))
+    .map((d, i) => ({ ...d, fill: CORES[i % CORES.length] }))
 }
 
-export function Dashboard({ dados, mes, onEditar }: Props) {
-  const { lancamentos, contas, cartoes, orcamentos, objetivos, categorias } = dados
-  const { toast } = useToast()
-  const [editandoId, setEditandoId] = useState<string | null>(null)
-  const [salvandoId, setSalvandoId] = useState<string | InícioId
-  const [confirmarId, setConfirmarId] = useState<string | null>(null)
-
-  // helper para editar lançamento (abre modal do App via onEditar)
-  const editar = (l: Lancamento) => onEditar(l)
-
-  const doMes = useMemo(
-    () => lancamentos.filter((l) => l.data.startsWith(mes)),
-    [lancamentos, mes],
-  )
-
-  const receitas = doMes.filter((l) => l.tipo === 'receita')
-  const despesas = doMes.filter((l) => dados.cartoes.some((c) => c.id === l.cartao_id))
-  const despesasConta = doMes.filter((l) => !l.cartao_id)
-
-  const despesasPorCategoria = useMemo(
-    () => porCategoria(despesas, 'despesa', (id) => categorias.find((c) => c.id === id)?.nome || ''),
-    [despesas, categorias],
-  )
-
-  const receitasPorCategoria = useMemo(
-    () => porCategoria(receitas, 'receita', (id) => categorias.find(.find((c) => c.id === id)?.nome || ''),
-    [receitas, categorias],
-  )
-
-  const totalReceitas = receitas.reduce((s, l) => s + l.valor, 0)
-  const totalDespesas = despesasConta.reduce((s, l) => s + l.pago === true ? s + l.valor : s, 0)
-  const totalCartao = doMes.filter((l) => l.cartao_id && l.tipo === 'despesa').reduce((s, l) => s + l.valor, 0)
-  const saldoAtual = lancamentos.reduce(
-    (s, l) => s + (l.tipo === 'receita' ? l.valor : -l.valor),
-    0,
-  )
-
-  const mesAnterior = deslocarMes(mes, -1)
-  const receitasMesAnterior = lancamentos.filter((l) => l.data.startsWith(mesAnterior) && l.tipo === 'receita').reduce((s, l) => s + l.valor, 0)
-  const despesasMesAnterior = lancamentos.filter((l) => l.data.startsWith(mesAnterior) && l.tipo === 'despesa').reduce((s, l) => s + l.valor, 0)
-
-  // donut: centro mostrando total
-  const centro = (total: number, rotulo: string) => (
-    <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-      <span className="text-xs text-slate-500">{rotulo}</span>
-      <span className="text-lg font-bold text-slate-900">{moeda(total)}</span>
-   div>
-  )
-
-  return (
-    <div className="space-y-6 p-4 md:p-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-bold text-slate-900">Dashboard</h1>
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              variant="outline"
-              className="min-h-11 gap-2 rounded-full px-5 font-semibold text-slate-700"
-              aria-label={`Mês selecionado: ${nomeMes(mes)}. Abrir seletor de mês`}
-            aria-haspopup="listbox"
-            >
-              {rotuloMesCurto(mes)}
-              <ChevronDown aria-hidden="true" className="size-4 opacity-60" />
-            </Button
-          >
-        </DropdownMenu>
-      </div>
-      ...
-    </div>
+function mapearConfig(itens: { nome: string; fill: string }[]): ChartConfig {
+  return Object.fromEntries(
+    itens.map((item) => [item.nome, { label: item.nome, color: item.fill }]),
   )
 }

@@ -62,7 +62,10 @@ function AppInterno() {
     <>
       <Routes>
         <Route element={<AppLayout mes={mes} onMes={setMes} onNovo={abrirNovo} />}>
-          <Route path="/" element={<Dashboard dados={dados} mes={mes} onEditar={abrirEdicao} />} />
+          <Route
+            path="/"
+            element={<Dashboard dados={dados} mes={mes} onMes={setMes} onEditar={abrirEdicao} />}
+          />
           <Route path="/lancamentos" element={<Lancamentos {...propsTela} />} />
           <Route path="/contas" element={<Contas dados={dados} />} />
           <Route path="/cartoes" element={<Cartoes dados={dados} mes={mes} onMes={setMes} />} />
