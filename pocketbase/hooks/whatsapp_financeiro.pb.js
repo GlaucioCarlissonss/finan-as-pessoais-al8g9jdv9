@@ -295,7 +295,39 @@ routerAdd('GET', '/backend/v1/whatsapp/diagnostico', (e) => {
   var whats = 0
   try {
     total = $app.countRecords('lancamentos_user')
-    whats = $app.countRecords('lancamentos_user', "fonte = 'whatsapp'")
+  } catch (_) {}
+  try {
+    whats = $app.countRecords('lancamentos_user', 'fonte = "whatsapp"')
+  } catch (_) {}
+  var entradas = 0
+  var naoEntendidas = 0
+  try {
+    entradas = $app.countRecords('entradas_whatsapp')
+  } catch (_) {}
+  try {
+    naoEntendidas = $app.countRecords('entradas_whatsapp', 'status = "nao_entendido"')
+  } catch (_) {}
+  // Última linha recebida pelo WhatsApp — prova de persistência (sem o texto).
+  var ultima = null
+  try {
+    var ls = $app.findRecordsByFilter('lancamentos_user', 'fonte = "whatsapp"', '-created', 1, 0)
+    if (ls.length > 0) {
+      var r = ls[0]
+      var email = ''
+      try {
+        email = String($app.findRecordById('users', r.getString('user_id')).getString('email'))
+      } catch (_) {}
+      ultima = {
+        id: r.id,
+        data: r.getString('data'),
+        valor: r.getFloat('valor'),
+        tipo: r.getString('tipo'),
+        chave_externa: r.getString('chave_externa'),
+        user_id: r.getString('user_id'),
+        usuario_email: email,
+        created: r.getString('created'),
+      }
+    }
   } catch (_) {}
   return e.json(200, {
     ok: true,
@@ -303,5 +335,8 @@ routerAdd('GET', '/backend/v1/whatsapp/diagnostico', (e) => {
     rota: '/backend/v1/whatsapp/webhook',
     lancamentos_total: total,
     lancamentos_whatsapp: whats,
+    entradas_whatsapp: entradas,
+    entradas_nao_entendidas: naoEntendidas,
+    ultima_whatsapp: ultima,
   })
 })
