@@ -105,7 +105,7 @@ function ehCartaoItau(cartao: string): boolean {
  * enquanto as compras não fecham.
  *
  * Regra: se o mês de um cartão tem PELO MENOS UMA compra individual
- * (origem `manual` ou `fatura:*`), as linhas agregadas daquele mês e daquele
+ * (origem `manual`, `fatura:*` ou `api:*`), as linhas agregadas daquele mês e daquele
  * cartão deixam de somar em qualquer total. Não há exclusão, não há campo
  * novo: o mesmo dado responde certo conforme chega compra real.
  */
@@ -115,7 +115,10 @@ function ehAgregada(l: { origem?: string | null }): boolean {
 
 function ehCompraIndividual(l: { origem?: string | null }): boolean {
   const o = String(l.origem || '')
-  return o === 'manual' || o.startsWith('fatura:')
+  // `api:<fonte>` entra aqui desde 04/12/2026: lançamento que chega por
+  // ingestão (whatsapp, n8n) é compra individual igual à digitada na tela.
+  // Sem isto ele somava EM CIMA da linha agregada do mês — o P0 da auditoria.
+  return o === 'manual' || o.startsWith('fatura:') || o.startsWith('api:')
 }
 
 /** Chave "competência|cartão" dos meses que já receberam compra individual. */
@@ -1295,6 +1298,7 @@ export default function Index() {
                     <tbody>
                       {filtrados.slice(0, 400).map((l) => {
                         const manual = !String(l.origem || '').startsWith('imp2026')
+                        const viaApi = String(l.origem || '').startsWith('api:')
                         return (
                           <tr key={l.id} className="border-b last:border-0 group">
                             <td className="py-1.5 text-slate-500 whitespace-nowrap">
@@ -1314,12 +1318,20 @@ export default function Index() {
                                   agregado
                                 </Badge>
                               )}
-                              {manual && (
+                              {manual && !viaApi && (
                                 <Badge
                                   variant="outline"
                                   className="ml-2 text-[10px] text-blue-700 border-blue-300"
                                 >
                                   manual
+                                </Badge>
+                              )}
+                              {viaApi && (
+                                <Badge
+                                  variant="outline"
+                                  className="ml-2 text-[10px] text-violet-700 border-violet-300"
+                                >
+                                  {String(l.origem || '').replace(/^api:/, 'via ')}
                                 </Badge>
                               )}
                             </td>
