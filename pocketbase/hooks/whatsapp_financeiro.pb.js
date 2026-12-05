@@ -293,11 +293,17 @@ routerAdd('GET', '/backend/v1/whatsapp/diagnostico', (e) => {
     temChave = ($os.getenv('EVOLUTION_WEBHOOK_KEY') || '') !== ''
   } catch (_) {}
   var total = 0
+  try {
+    total = $app.findRecordsByFilter('lancamentos_user', '', '', 5000, 0).length
+  } catch (_) {}
   var whats = 0
   try {
     whats = $app.findRecordsByFilter('lancamentos_user', 'fonte = "whatsapp"', '', 5000, 0).length
   } catch (_) {}
   var entradas = 0
+  try {
+    entradas = $app.findRecordsByFilter('entradas_whatsapp', '', '', 5000, 0).length
+  } catch (_) {}
   var naoEntendidas = 0
   try {
     naoEntendidas = $app.findRecordsByFilter(
@@ -342,7 +348,13 @@ routerAdd('GET', '/backend/v1/whatsapp/diagnostico', (e) => {
         for (var u = 0; u < us.length; u++) {
           var q = 0
           try {
-            q = $app.countRecords('lancamentos_user', 'user_id = "' + us[u].id + '"')
+            q = $app.findRecordsByFilter(
+              'lancamentos_user',
+              'user_id = "' + us[u].id + '"',
+              '',
+              5000,
+              0,
+            ).length
           } catch (_) {}
           lista.push({ email: us[u].getString('email'), user_id: us[u].id, lancamentos: q })
         }
