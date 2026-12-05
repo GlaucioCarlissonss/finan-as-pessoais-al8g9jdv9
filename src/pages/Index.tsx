@@ -356,6 +356,8 @@ export default function Index() {
      do mês, e chamá-las de "compra" é afirmação falsa (auditoria de 04/12). */
   const comprasItauReais = comprasItau.filter(ehCompraIndividual).length
   const comprasItauAgregadas = comprasItau.length - comprasItauReais
+  /* mês aberto sem nenhuma linha: não há teto medido, há ausência de dado */
+  const abertoSemDado = mesRef !== 'todos' && comprasItau.length === 0
 
   const totalItau = comprasItau.reduce((s, l) => s + l.valor, 0)
   const totalItauMes = totalItau / divisor
@@ -412,25 +414,42 @@ export default function Index() {
     setLanc(recs as unknown as Lanc[])
   }
 
-  /** Soma o que falta das parcelas futuras do cartão (compromisso já assumido). */
-  async function atualizarParcelas(
-    cartao: string,
-    valorParcela: number,
-    total: number,
-    atual: number,
-  ) {
-    if (!cartao || total <= 1) return
+  /** Recalcula o compromisso futuro de UM cartão do zero.
+   *
+   * A versão anterior somava incrementalmente (`c.parcelas_futuras + restantes`)
+   * toda vez que uma compra era criada, e nunca devolvia nada. Resultado: excluir
+   * ou editar uma compra parcelada deixava o número velho, e os R$ 27.230 da
+   * aba "Passivo e juros" descolavam do real sem ninguém perceber (achado da
+   * auditoria de 04/12/2026). Somar sem poder subtrair nunca fecha.
+   *
+   * Aqui a conta é derivada do que existe hoje: soma de (parcelas restantes ×
+   * valor da parcela) sobre os lançamentos parcelados daquele cartão. Chamar
+   * depois de criar, editar OU excluir dá sempre o mesmo número certo. */
+  async function recalcularParcelas(cartao: string) {
+    if (!cartao) return
     try {
       const u = pb.authStore.model
+      if (!u) return
       const ex = await pb.collection('cartoes').getFullList({
         filter: `user_id = "${u?.id}" && nome = "${cartao}"`,
       })
       const c: any = ex[0]
       if (!c) return
-      const restantes = Math.max(0, total - atual) * valorParcela
-      await pb.collection('cartoes').update(c.id, {
-        parcelas_futuras: Number(c.parcelas_futuras || 0) + restantes,
+      const itens = await pb.collection('lancamentos').getFullList({
+        filter: `user_id = "${u.id}" && cartao = "${cartao}"`,
+        fields: 'valor,parcela_atual,parcela_total',
       })
+      let futuro = 0
+      for (const l of itens as any[]) {
+        const tot = Number(l.parcela_total || 0)
+        const at = Number(l.parcela_atual || 0)
+        if (tot <= 1) continue
+        const valorParcela = Number(l.valor || 0) / tot
+        futuro += Math.max(0, tot - at) * valorParcela
+      }
+      const arredondado = Math.round(futuro * 100) / 100
+      if (Math.abs(Number(c.parcelas_futuras || 0) - arredondado) < 0.01) return
+      await pb.collection('cartoes').update(c.id, { parcelas_futuras: arredondado })
     } catch (_) {
       /* o cartão é auxiliar: não bloqueia o lançamento */
     }
@@ -466,15 +485,11 @@ export default function Index() {
       }
       if (editando) {
         await pb.collection('lancamentos').update(editando.id, dados)
+        await recalcularParcelas(fCartao)
         setAviso('Lançamento atualizado.')
       } else {
         await pb.collection('lancamentos').create(dados)
-        await atualizarParcelas(
-          fCartao,
-          valor,
-          parseInt(fParcTotal, 10) || 1,
-          parseInt(fParcAtual, 10) || 1,
-        )
+        await recalcularParcelas(fCartao)
         setAviso('Compra lançada na fatura.')
       }
       setFormAberto(false)
@@ -487,10 +502,18 @@ export default function Index() {
   }
 
   async function remover(l: Lanc) {
-    if (!window.confirm(`Remover "${l.estabelecimento || l.descricao}" de ${moeda2(l.valor)}?`))
-      return
+    const nome = String(l.origem || '').startsWith('imp2026:')
+      ? 'Total do mês (planilha)'
+      : l.estabelecimento || l.descricao
+    /* Linha da planilha volta no próximo login (o importador recria pelo
+       índice), então avisamos antes em vez de deixar a pessoa apagar à toa. */
+    const aviso = String(l.origem || '').startsWith('imp2026:')
+      ? `\n\nEsta é uma linha da planilha original: ela volta na próxima entrada. O lançamento de compras reais do mesmo mês já a substitui nos totais, sem precisar apagar.`
+      : ''
+    if (!window.confirm(`Remover "${nome}" de ${moeda2(l.valor)}?${aviso}`)) return
     try {
       await pb.collection('lancamentos').delete(l.id)
+      await recalcularParcelas(l.cartao || '')
       setAviso('Lançamento removido.')
       await recarregar()
     } catch (e: any) {
@@ -845,10 +868,14 @@ export default function Index() {
                 valor={mesRef !== 'todos' && comprasItau.length === 0 ? '—' : moeda(totalItauMes)}
                 nota={
                   mesRef === 'todos'
-                    ? `Média mensal abr–out/2026 · ${comprasItau.length} compras na base`
+                    ? comprasItauReais > 0
+                      ? `Média mensal abr–out/2026 · ${comprasItau.length} linhas lançadas`
+                      : `Média mensal abr–out/2026 · ${comprasItauAgregadas} meses lançados`
                     : comprasItau.length === 0
                       ? 'Sem lançamento neste mês'
-                      : `No mês selecionado · ${comprasItau.length} compra(s)`
+                      : comprasItauReais > 0
+                        ? `No mês selecionado · ${comprasItauReais} compra(s)`
+                        : 'No mês selecionado · total da planilha, sem detalhe'
                 }
               />
               <Kpi
@@ -890,10 +917,16 @@ export default function Index() {
                   </CardDescription>
                 </div>
                 <Badge
-                  variant={acimaItau ? 'destructive' : 'outline'}
-                  className={acimaItau ? '' : 'text-green-700 border-green-300'}
+                  variant={abertoSemDado ? 'outline' : acimaItau ? 'destructive' : 'outline'}
+                  className={
+                    abertoSemDado
+                      ? 'text-slate-500 border-slate-300'
+                      : acimaItau
+                        ? ''
+                        : 'text-green-700 border-green-300'
+                  }
                 >
-                  {acimaItau ? 'acima do teto' : 'dentro do teto'}
+                  {abertoSemDado ? 'não medido' : acimaItau ? 'acima do teto' : 'dentro do teto'}
                 </Badge>
               </CardHeader>
               <CardContent className="space-y-4">
@@ -1268,7 +1301,19 @@ export default function Index() {
                               {l.data.slice(0, 10).split('-').reverse().join('/')}
                             </td>
                             <td className="py-1.5">
-                              <span>{l.estabelecimento || l.descricao}</span>
+                              <span>
+                                {String(l.origem || '').startsWith('imp2026:')
+                                  ? 'Total do mês (planilha)'
+                                  : l.estabelecimento || l.descricao}
+                              </span>
+                              {String(l.origem || '').startsWith('imp2026:') && (
+                                <Badge
+                                  variant="outline"
+                                  className="ml-2 text-[10px] text-amber-700 border-amber-300"
+                                >
+                                  agregado
+                                </Badge>
+                              )}
                               {manual && (
                                 <Badge
                                   variant="outline"
