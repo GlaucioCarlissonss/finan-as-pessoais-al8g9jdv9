@@ -1,5 +1,6 @@
 /* Carrega e mantém em memória os dados do usuário logado (contas, categorias,
-   cartões, lançamentos, orçamentos, objetivos). Recarrega quando pede. */
+   cartões, lançamentos, orçamentos, objetivos). Recarrega quando pede.
+   Recebe o id do usuário para recarregar quando ele entra ou troca de conta. */
 import { useCallback, useEffect, useState } from 'react'
 import pb from '@/lib/pocketbase/client'
 import {
@@ -25,7 +26,7 @@ export type DadosApp = {
   recarregar: () => Promise<void>
 }
 
-export function useDados(): DadosApp {
+export function useDados(usuarioId?: string): DadosApp {
   const [carregando, setCarregando] = useState(true)
   const [contas, setContas] = useState<Conta[]>([])
   const [categorias, setCategorias] = useState<Categoria[]>([])
@@ -35,6 +36,10 @@ export function useDados(): DadosApp {
   const [objetivos, setObjetivos] = useState<Objetivo[]>([])
 
   const carregar = useCallback(async () => {
+    if (!pb.authStore.isValid) {
+      setCarregando(false)
+      return
+    }
     setCarregando(true)
     try {
       const [c, cats, k, l, o, g] = await Promise.all([
@@ -56,8 +61,13 @@ export function useDados(): DadosApp {
     }
   }, [])
 
+  // A dependência em usuarioId é o que dispara a carga quando o login acontece:
+  // antes disso o effect rodava com o authStore vazio e nunca recarregava.
   useEffect(() => {
-    if (!pb.authStore.isValid) return
+    if (!usuarioId || !pb.authStore.isValid) {
+      setCarregando(false)
+      return
+    }
     let ativo = true
     ;(async () => {
       try {
@@ -70,7 +80,7 @@ export function useDados(): DadosApp {
     return () => {
       ativo = false
     }
-  }, [carregar])
+  }, [carregar, usuarioId])
 
   return {
     carregando,

@@ -34,7 +34,9 @@ type PropsTela = {
 
 function AppInterno() {
   const { usuario, carregandoSessao } = useAuth()
-  const dados = useDados()
+  // O id do usuário entra na chave: é o que faz os dados serem buscados
+  // quando a sessão fica pronta (antes o hook rodava uma vez, sem login).
+  const dados = useDados(usuario?.id)
   const [mes, setMes] = useState(mesAtual())
   const [modalAberto, setModalAberto] = useState(false)
   const [editando, setEditando] = useState<Lancamento | null>(null)
