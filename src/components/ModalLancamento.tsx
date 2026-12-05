@@ -1,5 +1,5 @@
 /* Modal de criar/editar lançamento (receita ou despesa). */
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import {
   criarLancamento,
   atualizarLancamento,
@@ -112,7 +112,7 @@ export function ModalLancamento({
     return Object.keys(e).length === 0
   }
 
-  async function salvar(ev: React.FormEvent) {
+  async function salvar(ev: FormEvent) {
     ev.preventDefault()
     if (salvando) return
     if (!validar()) return

@@ -1,4 +1,5 @@
 /* Formatação e helpers financeiros (pt-BR, BRL) */
+import type { Lancamento } from '@/lib/dados'
 
 export const MESES_ABREV = [
   'jan',
@@ -59,6 +60,29 @@ export function deslocarMes(mes: string, delta: number): string {
 export function rotuloMes(mes: string): string {
   const [ano, m] = mes.split('-').map(Number)
   return `${MESES_ABREV[m - 1]}/${String(ano).slice(2)}`
+}
+
+/** Rótulo curto do mês, sem ano: 'jan', 'fev'… (para eixos de gráfico). */
+export function rotuloMesCurto(mes: string): string {
+  const m = Number(mes.split('-')[1])
+  return MESES_ABREV[m - 1] || mes
+}
+
+/** Resumo de um período: total de receitas, despesas e saldo dos lançamentos pagos. */
+export function resumoMes(
+  lancamentos: Lancamento[],
+  inicio: string,
+  fim: string,
+): { receitas: number; despesas: number; saldo: number } {
+  let receitas = 0
+  let despesas = 0
+  for (const l of lancamentos) {
+    const mes = l.data.slice(0, 7)
+    if (mes < inicio || mes > fim) continue
+    if (l.tipo === 'receita') receitas += l.valor
+    else despesas += l.valor
+  }
+  return { receitas, despesas, saldo: receitas - despesas }
 }
 
 export function nomeMes(mes: string): string {
