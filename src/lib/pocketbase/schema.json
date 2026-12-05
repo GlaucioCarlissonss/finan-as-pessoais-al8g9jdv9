@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-23T20:47:21.592Z",
+  "generatedAt": "2026-12-05T00:51:28.663Z",
   "collections": [
     {
       "name": "users",
@@ -29,14 +29,19 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         }
       ],
       "indexes": [
@@ -85,7 +90,10 @@
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["fixa", "variavel"]
+          "selectValues": [
+            "fixa",
+            "variavel"
+          ]
         },
         {
           "name": "cartao",
@@ -104,17 +112,24 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         }
       ],
-      "indexes": ["CREATE UNIQUE INDEX idx_cat_nome ON categorias (nome)"]
+      "indexes": [
+        "CREATE UNIQUE INDEX idx_cat_nome ON categorias (nome)"
+      ]
     },
     {
       "name": "lancamentos",
@@ -163,14 +178,21 @@
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": ["receita", "despesa"]
+          "selectValues": [
+            "receita",
+            "despesa"
+          ]
         },
         {
           "name": "fluxo",
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": ["R", "E", "D"]
+          "selectValues": [
+            "R",
+            "E",
+            "D"
+          ]
         },
         {
           "name": "categoria",
@@ -202,14 +224,19 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         },
         {
           "name": "parcela_atual",
@@ -228,11 +255,24 @@
           "type": "text",
           "required": false,
           "system": false
+        },
+        {
+          "name": "chave_externa",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "fonte",
+          "type": "text",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": [
         "CREATE INDEX idx_lanc_user_comp ON lancamentos (user_id, competencia)",
-        "CREATE INDEX idx_lanc_user_fluxo ON lancamentos (user_id, fluxo)"
+        "CREATE INDEX idx_lanc_user_fluxo ON lancamentos (user_id, fluxo)",
+        "CREATE UNIQUE INDEX `idx_lanc_user_chave` ON `lancamentos` (user_id, chave_externa) WHERE chave_externa != ''"
       ]
     },
     {
@@ -276,17 +316,24 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         }
       ],
-      "indexes": ["CREATE UNIQUE INDEX idx_teto_user_cartao ON tetos (user_id, cartao)"]
+      "indexes": [
+        "CREATE UNIQUE INDEX idx_teto_user_cartao ON tetos (user_id, cartao)"
+      ]
     },
     {
       "name": "config",
@@ -335,17 +382,24 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         }
       ],
-      "indexes": ["CREATE UNIQUE INDEX idx_config_user ON config (user_id)"]
+      "indexes": [
+        "CREATE UNIQUE INDEX idx_config_user ON config (user_id)"
+      ]
     },
     {
       "name": "cartoes",
@@ -442,17 +496,24 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         }
       ],
-      "indexes": ["CREATE UNIQUE INDEX idx_cartao_user_nome ON cartoes (user_id, nome)"]
+      "indexes": [
+        "CREATE UNIQUE INDEX idx_cartao_user_nome ON cartoes (user_id, nome)"
+      ]
     }
   ]
 }

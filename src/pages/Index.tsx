@@ -89,6 +89,56 @@ function ehCartaoItau(cartao: string): boolean {
     .includes('itau')
 }
 
+/* ================= LINHA AGREGADA × COMPRAS DA FATURA =================
+ *
+ * As linhas vindas da planilha (`origem = imp2026:<índice>`) são TOTAIS
+ * MENSAIS de um cartão, não compras: uma linha por mês, com `estabelecimento`
+ * vazio e `parcela_total` 0. Quando o dono lançar a fatura compra por compra
+ * num mês que já tem essa linha, somar as duas infla o mês — foi o que a
+ * auditoria provou em 04/12/2026: R$ 150 em 20/10 subiram a média de
+ * R$ 6.540 para R$ 6.561 e "7 compras" virou "8".
+ *
+ * A substituição é DERIVADA, e isso é deliberado: o importador recria pelo
+ * índice qualquer linha da base que falte (deduplicar em importar.ts), então
+ * apagar a agregada não resolve — ela volta no próximo login. Apagar também
+ * perderia o valor original, que é a única referência do total da fatura
+ * enquanto as compras não fecham.
+ *
+ * Regra: se o mês de um cartão tem PELO MENOS UMA compra individual
+ * (origem `manual` ou `fatura:*`), as linhas agregadas daquele mês e daquele
+ * cartão deixam de somar em qualquer total. Não há exclusão, não há campo
+ * novo: o mesmo dado responde certo conforme chega compra real.
+ */
+function ehAgregada(l: { origem?: string | null }): boolean {
+  return String(l.origem || '').startsWith('imp2026:')
+}
+
+function ehCompraIndividual(l: { origem?: string | null }): boolean {
+  const o = String(l.origem || '')
+  return o === 'manual' || o.startsWith('fatura:')
+}
+
+/** Chave "competência|cartão" dos meses que já receberam compra individual. */
+function mesesComCompraReal(
+  lanc: { competencia: string; cartao?: string | null; origem?: string | null }[],
+): Set<string> {
+  const s = new Set<string>()
+  for (const l of lanc) {
+    if (!ehCompraIndividual(l)) continue
+    s.add(`${l.competencia}|${String(l.cartao || '')}`)
+  }
+  return s
+}
+
+/** A agregada desta linha está substituída por compras reais do mesmo mês? */
+function agregadaSubstituida(
+  l: { competencia: string; cartao?: string | null; origem?: string | null },
+  substituidos: Set<string>,
+): boolean {
+  if (!ehAgregada(l)) return false
+  return substituidos.has(`${l.competencia}|${String(l.cartao || '')}`)
+}
+
 export default function Index() {
   const [user, setUser] = useState<any>(pb.authStore.model)
   const [email, setEmail] = useState('')
@@ -188,10 +238,19 @@ export default function Index() {
    * linha, a tela diz "sem lançamento" em vez de mostrar zero. */
   const mesesComDado = MESES
 
+  /* Meses cujo agregado já foi substituído por compras reais (ver comentário
+     de `ehAgregada`). Fica antes dos totais porque TODOS eles dependem disso. */
+  const substituidos = useMemo(() => mesesComCompraReal(lanc), [lanc])
+
+  const lancEfetivo = useMemo(
+    () => lanc.filter((l) => !agregadaSubstituida(l, substituidos)),
+    [lanc, substituidos],
+  )
+
   const realizado = useMemo(() => {
-    if (mesRef !== 'todos') return lanc.filter((l) => l.competencia === mesRef)
-    return lanc.filter((l) => l.competencia <= '2026-10')
-  }, [lanc, mesRef])
+    if (mesRef !== 'todos') return lancEfetivo.filter((l) => l.competencia === mesRef)
+    return lancEfetivo.filter((l) => l.competencia <= '2026-10')
+  }, [lancEfetivo, mesRef])
 
   /* mês escolhido SEM nenhuma linha na base: não é zero, é ausência */
   const mesVazio = mesRef !== 'todos' && realizado.length === 0
@@ -286,12 +345,17 @@ export default function Index() {
   const comprasItau = useMemo(() => {
     const base =
       mesRef !== 'todos'
-        ? lanc.filter((l) => l.competencia === mesRef)
-        : lanc.filter((l) => l.competencia <= '2026-10')
+        ? lancEfetivo.filter((l) => l.competencia === mesRef)
+        : lancEfetivo.filter((l) => l.competencia <= '2026-10')
     return base
       .filter((l) => l.fluxo === 'D' && ehCartaoItau(l.cartao))
       .sort((a, b) => (a.data < b.data ? 1 : -1))
-  }, [lanc, mesRef])
+  }, [lancEfetivo, mesRef])
+
+  /* Quantas dessas linhas são compra de verdade — as da planilha são o total
+     do mês, e chamá-las de "compra" é afirmação falsa (auditoria de 04/12). */
+  const comprasItauReais = comprasItau.filter(ehCompraIndividual).length
+  const comprasItauAgregadas = comprasItau.length - comprasItauReais
 
   const totalItau = comprasItau.reduce((s, l) => s + l.valor, 0)
   const totalItauMes = totalItau / divisor
@@ -863,27 +927,50 @@ export default function Index() {
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {comprasItau.map((l) => (
-                        <TableRow key={l.id}>
-                          <TableCell className="py-2 text-slate-500 whitespace-nowrap">
-                            {l.data.slice(0, 10).split('-').reverse().join('/')}
-                          </TableCell>
-                          <TableCell className="py-2">
-                            {l.estabelecimento || l.descricao || '—'}
-                          </TableCell>
-                          <TableCell className="py-2 text-slate-500">
-                            {l.expand?.categoria?.nome || '—'}
-                          </TableCell>
-                          <TableCell className="py-2 text-slate-500 whitespace-nowrap">
-                            {l.parcela_total && l.parcela_total > 1
-                              ? `${l.parcela_atual || 1}/${l.parcela_total}`
-                              : 'à vista'}
-                          </TableCell>
-                          <TableCell className="py-2 text-right whitespace-nowrap">
-                            {moeda2(l.valor)}
-                          </TableCell>
-                        </TableRow>
-                      ))}
+                      {comprasItau.map((l) => {
+                        /* LINHA AGREGADA NÃO É COMPRA (auditoria de 04/12/2026).
+                           Era escrita como "Estabelecimento: Alimentação e
+                           mercado · Parcela: à vista". Alimentação e mercado é
+                           a CATEGORIA, e "à vista" afirma que foi uma compra
+                           única — quando a linha é o total do mês de dezenas
+                           de compras. Aqui ela se apresenta como é. */
+                        const agregada = ehAgregada(l)
+                        return (
+                          <TableRow key={l.id}>
+                            <TableCell className="py-2 text-slate-500 whitespace-nowrap">
+                              {l.data.slice(0, 10).split('-').reverse().join('/')}
+                            </TableCell>
+                            <TableCell className="py-2">
+                              {agregada ? (
+                                <span className="inline-flex items-center gap-2">
+                                  <span className="text-slate-500">Total do mês (planilha)</span>
+                                  <Badge
+                                    variant="outline"
+                                    className="text-[10px] text-amber-700 border-amber-300"
+                                  >
+                                    agregado
+                                  </Badge>
+                                </span>
+                              ) : (
+                                l.estabelecimento || l.descricao || '—'
+                              )}
+                            </TableCell>
+                            <TableCell className="py-2 text-slate-500">
+                              {l.expand?.categoria?.nome || l.descricao || '—'}
+                            </TableCell>
+                            <TableCell className="py-2 text-slate-500 whitespace-nowrap">
+                              {agregada
+                                ? '—'
+                                : l.parcela_total && l.parcela_total > 1
+                                  ? `${l.parcela_atual || 1}/${l.parcela_total}`
+                                  : 'à vista'}
+                            </TableCell>
+                            <TableCell className="py-2 text-right whitespace-nowrap">
+                              {moeda2(l.valor)}
+                            </TableCell>
+                          </TableRow>
+                        )
+                      })}
                       {comprasItau.length === 0 && (
                         <TableRow>
                           <TableCell colSpan={5} className="py-6 text-center text-slate-500">
