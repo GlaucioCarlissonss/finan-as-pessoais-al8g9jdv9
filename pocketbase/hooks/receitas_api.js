@@ -48,6 +48,7 @@ routerAdd('GET', API_BASE_PATH + 'receitas', (e) => {
     for (var i = 0; i < registros.length; i++) {
       var obj = registroParaObjeto(registros[i])
       obj.conta_nome = nomes[registros[i].getString('conta_id')] || ''
+      aplicarAnexoNaResposta(registros[i], obj)
       itens.push(obj)
     }
 
@@ -87,6 +88,7 @@ routerAdd('POST', API_BASE_PATH + 'receitas', (e) => {
     var salvo = buscarPorId(app, COLECAO_LANCAMENTOS, montagem.registro.id)
     var obj = registroParaObjeto(salvo || montagem.registro)
     obj.conta_nome = nomeConta(app, obj.conta_id || '')
+    aplicarAnexoNaResposta(salvo || montagem.registro, obj)
     return respostaOk(e, 201, obj)
   } catch (erro) {
     console.log('POST /backend/v1/api/receitas erro: ' + erro)
@@ -132,6 +134,7 @@ routerAdd('PUT', API_BASE_PATH + 'receitas', (e) => {
     var atualizado = buscarPorId(app, COLECAO_LANCAMENTOS, registro.id)
     var obj = registroParaObjeto(atualizado || registro)
     obj.conta_nome = nomeConta(app, obj.conta_id || '')
+    aplicarAnexoNaResposta(atualizado || registro, obj)
     return respostaOk(e, 200, obj)
   } catch (erro) {
     console.log('PUT /backend/v1/api/receitas erro: ' + erro)

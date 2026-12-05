@@ -1,5 +1,5 @@
 /* Modal de criar/editar lançamento (receita ou despesa). */
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import {
   criarLancamento,
   atualizarLancamento,
@@ -28,8 +28,9 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
-import { Loader2 } from 'lucide-react'
+import { Link2, Loader2, Paperclip, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { urlAnexo } from '@/lib/dados'
 
 type Props = {
   aberto: boolean
@@ -63,8 +64,14 @@ export function ModalLancamento({
   const [destino, setDestino] = useState('') // 'conta:<id>' | 'cartao:<id>'
   const [tags, setTags] = useState('')
   const [pago, setPago] = useState(true)
+  const [anexo, setAnexo] = useState<File | null>(null) // arquivo escolhido (novo)
+  const [removerAnexo, setRemoverAnexo] = useState(false) // remove o arquivo salvo
   const [erros, setErros] = useState<Erros>({})
   const [salvando, setSalvando] = useState(false)
+  const inputArquivoRef = useRef<HTMLInputElement>(null)
+
+  const anexoAtual = original?.anexo || ''
+  const urlAnexoAtual = original ? urlAnexo(original) : ''
 
   const categoriasDoTipo = useMemo(
     () => categorias.filter((c) => c.tipo === tipo),
@@ -89,6 +96,8 @@ export function ModalLancamento({
       )
       setTags(original.tags || '')
       setPago(original.pago)
+      setAnexo(null)
+      setRemoverAnexo(false)
     } else {
       setTipo(tipoInicial || 'despesa')
       setDescricao('')
@@ -98,6 +107,8 @@ export function ModalLancamento({
       setDestino(contas[0] ? `conta:${contas[0].id}` : cartoes[0] ? `cartao:${cartoes[0].id}` : '')
       setTags('')
       setPago(true)
+      setAnexo(null)
+      setRemoverAnexo(false)
     }
   }, [aberto, original, tipoInicial, contas, cartoes])
 
@@ -129,6 +140,9 @@ export function ModalLancamento({
       pago,
       tags: tags.trim(),
       observacao: '',
+      // arquivo novo vence; sem arquivo novo, "remover" limpa o salvo
+      anexo: anexo ?? (removerAnexo ? null : undefined),
+      anexo_url: anexo || removerAnexo ? '' : undefined,
     }
     try {
       if (editando && original) await atualizarLancamento(original.id, dados)
@@ -287,6 +301,80 @@ export function ModalLancamento({
               onChange={(e) => setTags(e.target.value)}
               placeholder="ex.: casa, reforma"
             />
+          </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="l-anexo">Anexo (opcional)</Label>
+            <input
+              ref={inputArquivoRef}
+              id="l-anexo"
+              type="file"
+              className="sr-only"
+              tabIndex={-1}
+              aria-hidden="true"
+              accept="image/*,application/pdf,.txt,.csv,.doc,.docx,.xls,.xlsx,.ppt,.pptx"
+              onChange={(e) => {
+                setAnexo(e.target.files?.[0] || null)
+                setRemoverAnexo(false)
+              }}
+            />
+            {anexo ? (
+              <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
+                <span className="flex min-w-0 items-center gap-2 text-sm text-slate-700">
+                  <Paperclip aria-hidden="true" className="size-4 shrink-0 text-slate-400" />
+                  <span className="truncate">{anexo.name}</span>
+                </span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Remover anexo escolhido"
+                  onClick={() => {
+                    setAnexo(null)
+                    setRemoverAnexo(false)
+                    if (inputArquivoRef.current) inputArquivoRef.current.value = ''
+                  }}
+                >
+                  <X aria-hidden="true" />
+                </Button>
+              </div>
+            ) : removerAnexo && anexoAtual ? (
+              <div className="flex items-center justify-between gap-2 rounded-lg border border-dashed border-slate-200 px-3 py-2">
+                <span className="text-sm text-slate-400 line-through">{anexoAtual}</span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setRemoverAnexo(false)}
+                >
+                  Desfazer
+                </Button>
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => inputArquivoRef.current?.click()}
+                >
+                  <Paperclip aria-hidden="true" />
+                  {anexoAtual ? 'Trocar arquivo' : 'Escolher arquivo'}
+                </Button>
+                {anexoAtual && urlAnexoAtual && (
+                  <a
+                    href={urlAnexoAtual}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex min-h-11 items-center gap-1.5 rounded text-sm font-medium text-blue-600 underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-0"
+                  >
+                    <Link2 aria-hidden="true" className="size-4" />
+                    Abrir atual
+                  </a>
+                )}
+              </div>
+            )}
+            <p className="text-xs text-slate-500">Imagem, PDF ou documento até 5&nbsp;MB.</p>
           </div>
 
           <div className="flex items-center justify-between rounded-lg border border-slate-200 px-3 py-2.5">

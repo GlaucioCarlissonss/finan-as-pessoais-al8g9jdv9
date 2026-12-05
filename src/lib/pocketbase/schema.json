@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-05T02:54:21.514Z",
+  "generatedAt": "2026-12-05T03:06:05.640Z",
   "collections": [
     {
       "name": "users",
@@ -787,6 +787,18 @@
           "required": false,
           "system": false,
           "autodateTriggers": ["onCreate", "onUpdate"]
+        },
+        {
+          "name": "anexo",
+          "type": "file",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "anexo_url",
+          "type": "url",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": [

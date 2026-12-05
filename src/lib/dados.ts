@@ -47,6 +47,8 @@ export type Lancamento = {
   pago: boolean
   tags: string
   observacao: string
+  anexo?: string // nome do arquivo (upload pelo app)
+  anexo_url?: string // URL externa (ex.: N8N)
   expand?: {
     categoria_id?: Categoria
     conta_id?: Conta
@@ -129,26 +131,61 @@ export type DadosLancamento = {
   pago: boolean
   tags?: string
   observacao?: string
+  anexo?: File | null // File = enviar arquivo; null = remover; undefined = não mexer
+  anexo_url?: string // '' = remover a URL externa; undefined = não mexer
+}
+
+/** Monta o corpo da requisição, virando FormData quando há arquivo novo. */
+function corpoLancamento(d: DadosLancamento) {
+  const base: Record<string, unknown> = {
+    ...d,
+    data: paraPocketDate(d.data),
+    categoria_id: d.categoria_id || '',
+    conta_id: d.conta_id || '',
+    cartao_id: d.cartao_id || '',
+  }
+  delete base.anexo
+  delete base.anexo_url
+
+  if (d.anexo instanceof File) {
+    const fd = new FormData()
+    for (const [k, v] of Object.entries(base)) {
+      if (v !== undefined && v !== null) fd.append(k, String(v))
+    }
+    fd.append('anexo', d.anexo)
+    if (d.anexo_url !== undefined) fd.append('anexo_url', d.anexo_url)
+    return fd
+  }
+
+  if (d.anexo === null) {
+    // remover o arquivo atual (PocketBase limpa campo file com null)
+    return { ...base, anexo: null }
+  }
+  if (d.anexo_url !== undefined) {
+    return { ...base, anexo_url: d.anexo_url }
+  }
+  return base
 }
 
 export async function criarLancamento(d: DadosLancamento) {
-  return criar<Lancamento>('lancamentos_user', {
-    ...d,
-    data: paraPocketDate(d.data),
-    categoria_id: d.categoria_id || '',
-    conta_id: d.conta_id || '',
-    cartao_id: d.cartao_id || '',
-  })
+  return criar<Lancamento>('lancamentos_user', corpoLancamento(d) as Record<string, unknown>)
 }
 
 export async function atualizarLancamento(id: string, d: DadosLancamento) {
-  return atualizar<Lancamento>('lancamentos_user', id, {
-    ...d,
-    data: paraPocketDate(d.data),
-    categoria_id: d.categoria_id || '',
-    conta_id: d.conta_id || '',
-    cartao_id: d.cartao_id || '',
-  })
+  return atualizar<Lancamento>(
+    'lancamentos_user',
+    id,
+    corpoLancamento(d) as Record<string, unknown>,
+  )
+}
+
+/** URL para abrir o anexo de um lançamento ('' quando não tem). */
+export function urlAnexo(l: Pick<Lancamento, 'anexo' | 'anexo_url' | 'id'>): string {
+  if (l.anexo_url) return l.anexo_url
+  if (l.anexo) {
+    return pb.files.getURL(l as unknown as Record<string, unknown>, l.anexo)
+  }
+  return ''
 }
 
 export async function listarLancamentos(): Promise<Lancamento[]> {

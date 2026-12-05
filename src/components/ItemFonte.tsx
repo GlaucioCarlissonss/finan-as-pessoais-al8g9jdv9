@@ -4,7 +4,7 @@ import { useState } from 'react'
 import type { GrupoFonte } from '@/types/financeiro'
 import { moeda, rotuloData } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import { ChevronDown } from 'lucide-react'
+import { ChevronDown, Paperclip } from 'lucide-react'
 
 type Props = {
   grupo: GrupoFonte
@@ -75,6 +75,9 @@ export function ItemFonte({ grupo, tipo }: Props) {
                   <th scope="col" className="py-1.5 pr-2 font-medium">
                     Data
                   </th>
+                  <th scope="col" className="py-1.5 pr-2 font-medium">
+                    Anexo
+                  </th>
                   <th scope="col" className="py-1.5 text-right font-medium">
                     Valor
                   </th>
@@ -88,6 +91,24 @@ export function ItemFonte({ grupo, tipo }: Props) {
                     <td className="py-2 pr-2 text-slate-600">{l.destino}</td>
                     <td className="whitespace-nowrap py-2 pr-2 text-slate-600">
                       {rotuloData(l.data)}
+                    </td>
+                    <td className="py-2 pr-2">
+                      {l.anexo && l.anexoNome ? (
+                        <a
+                          href={l.anexo}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          aria-label={`Abrir anexo de ${l.descricao || 'lançamento'}`}
+                          className="inline-flex max-w-[12rem] items-center gap-1 rounded font-medium text-blue-600 underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          <Paperclip aria-hidden="true" className="size-3.5 shrink-0" />
+                          <span className="truncate">{l.anexoNome}</span>
+                        </a>
+                      ) : (
+                        <span aria-label="Sem anexo" className="text-slate-300">
+                          —
+                        </span>
+                      )}
                     </td>
                     <td
                       className={cn(
@@ -126,6 +147,23 @@ export function ItemFonte({ grupo, tipo }: Props) {
                     <dd className="min-w-0 truncate">{l.destino}</dd>
                     <dt className="font-medium text-slate-400">Data</dt>
                     <dd>{rotuloData(l.data)}</dd>
+                    <dt className="font-medium text-slate-400">Anexo</dt>
+                    <dd className="min-w-0 truncate">
+                      {l.anexo && l.anexoNome ? (
+                        <a
+                          href={l.anexo}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          aria-label={`Abrir anexo de ${l.descricao || 'lançamento'}`}
+                          className="inline-flex items-center gap-1 rounded font-medium text-blue-600 underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          <Paperclip aria-hidden="true" className="size-3 shrink-0" />
+                          <span className="truncate">{l.anexoNome}</span>
+                        </a>
+                      ) : (
+                        <span aria-label="Sem anexo">—</span>
+                      )}
+                    </dd>
                   </dl>
                 </li>
               ))}

@@ -136,6 +136,61 @@ function limitarInt(valor, padrao, minimo, maximo) {
   return n
 }
 
+/**
+ * URL base para montar links de arquivos (…/api/files/).
+ * Usa PB_INSTANCE_URL quando existir; cai para SITE_URL e, por fim,
+ * devolve caminho relativo.
+ */
+function urlBaseArquivos() {
+  var base = ''
+  try {
+    base = $os.getenv('PB_INSTANCE_URL') || ''
+  } catch (_) {
+    base = ''
+  }
+  if (base === '') {
+    try {
+      base = $os.getenv('SITE_URL') || ''
+    } catch (_) {
+      base = ''
+    }
+  }
+  base = String(base).replace(/\/+$/, '')
+  return base + '/api/files/'
+}
+
+/**
+ * Dados do anexo de um lançamento, para as respostas da API.
+ * Retorna { nome, url } — nome/arquivo do PocketBase ou anexo_url (URL externa,
+ * que tem prioridade na exibição). Campos vazios quando o lançamento não tem anexo.
+ */
+function dadosAnexo(registro) {
+  var resultado = { nome: '', url: '' }
+  try {
+    var urlExterna = registro.getString('anexo_url') || ''
+    var arquivo = registro.getString('anexo') || ''
+    if (urlExterna !== '') {
+      resultado.nome = urlExterna
+      resultado.url = urlExterna
+    } else if (arquivo !== '') {
+      resultado.nome = arquivo
+      resultado.url =
+        urlBaseArquivos() + COLECAO_LANCAMENTOS + '/' + registro.getString('id') + '/' + arquivo
+    }
+  } catch (_) {
+    return { nome: '', url: '' }
+  }
+  return resultado
+}
+
+/** Acrescenta anexo e anexo_url ao objeto de resposta de um lançamento. */
+function aplicarAnexoNaResposta(registro, obj) {
+  var anexo = dadosAnexo(registro)
+  obj.anexo = { nome: anexo.nome, url: anexo.url }
+  obj.anexo_url = anexo.nome !== '' ? anexo.url : ''
+  return obj
+}
+
 /** Converte um registro do PocketBase em objeto JSON simples. */
 function registroParaObjeto(registro) {
   try {
@@ -172,11 +227,16 @@ function contar(app, colecao, filtro) {
 /**
  * Valida o corpo de um lançamento (receita/despesa).
  * Campos obrigatórios: descricao (string), valor (número > 0), data (string),
- * fonteId (string). Campos opcionais do schema: categoria, observacao, pago.
- * formaPagamento/recorrencia/anexoUrl são aceitos e silenciosamente ignorados.
+ * fonteId (string). Campos opcionais do schema: categoria, observacao, pago,
+ * anexoUrl (URL externa do anexo, salva em anexo_url).
+ * formaPagamento/recorrencia são aceitos e silenciosamente ignorados.
  * Retorna { ok: true, dados } ou { ok: false, mensagem }.
  */
 function validarLancamento(body, obrigatorio) {
+  var validacaoAnexo = validarAnexoUrl(body)
+  if (!validacaoAnexo.ok) {
+    return validacaoAnexo
+  }
   var faltando = []
 
   var descricao =
@@ -241,6 +301,9 @@ function validarLancamento(body, obrigatorio) {
   if (body && body.pago !== undefined && body.pago !== null) {
     dados.pago = body.pago === true
   }
+  if (validacaoAnexo.valor !== '') {
+    dados.anexo_url = validacaoAnexo.valor
+  }
 
   return { ok: true, dados: dados }
 }
@@ -270,6 +333,9 @@ function montarLancamento(app, body, dadosValidados, tipo) {
   if (dadosValidados.pago !== undefined) {
     lancamento.set('pago', dadosValidados.pago)
   }
+  if (dadosValidados.anexo_url) {
+    lancamento.set('anexo_url', dadosValidados.anexo_url)
+  }
 
   var fonteId = dadosValidados.fonteId
   if (fonteId) {
@@ -294,11 +360,57 @@ function montarLancamento(app, body, dadosValidados, tipo) {
 }
 
 /**
+ * Valida o campo opcional anexoUrl (URL externa do anexo, ex.: link do Drive).
+ * Retorna { ok: true, valor } — valor vazio quando não enviado.
+ * Ou { ok: false, mensagem } quando o valor não é uma URL http(s) válida.
+ */
+function validarAnexoUrl(body) {
+  if (!body || body.anexoUrl === undefined || body.anexoUrl === null) {
+    return { ok: true, valor: '' }
+  }
+  var url = String(body.anexoUrl).trim()
+  if (url === '') {
+    return { ok: true, valor: '' }
+  }
+  if (!/^https?:\/\/\S+$/.test(url)) {
+    return { ok: false, mensagem: 'O campo anexoUrl deve ser uma URL válida (http/https).' }
+  }
+  return { ok: true, valor: url }
+}
+
+/**
+ * Aceita e valida o campo opcional anexoUrl (URL externa do anexo, ex.: link
+ * do Drive) no body de criação/atualização de um lançamento.
+ * Retorna { ok: true, valor } — valor vazio quando não enviado.
+ * Ou { ok: false, mensagem } quando o valor não é uma URL http(s) válida.
+ */
+function validarAnexoUrl(body) {
+  if (!body || body.anexoUrl === undefined || body.anexoUrl === null) {
+    return { ok: true, valor: '' }
+  }
+  var url = String(body.anexoUrl).trim()
+  if (url === '') {
+    return { ok: true, valor: '' }
+  }
+  if (!/^https?:\/\/\S+$/.test(url)) {
+    return { ok: false, mensagem: 'O campo anexoUrl deve ser uma URL válida (http/https).' }
+  }
+  return { ok: true, valor: url }
+}
+
+/**
  * Atualiza os campos informados no body de um lançamento existente.
  * Campos opcionais que o N8N manda mas o schema não tem (formaPagamento,
- * recorrencia, anexoUrl) são aceitos e silenciosamente ignorados.
+ * recorrencia) são aceitos e silenciosamente ignorados.
  */
 function aplicarAtualizacaoLancamento(app, registro, body) {
+  var validacaoAnexo = validarAnexoUrl(body)
+  if (!validacaoAnexo.ok) {
+    return validacaoAnexo.mensagem
+  }
+  if (validacaoAnexo.valor !== '') {
+    registro.set('anexo_url', validacaoAnexo.valor)
+  }
   if (
     body.descricao !== undefined &&
     body.descricao !== null &&

@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import pb from '@/lib/pocketbase/client'
 import { useRealtime } from '@/hooks/use-realtime'
-import { listar, listarLancamentos, type Conta, type Lancamento } from '@/lib/dados'
+import { listar, listarLancamentos, urlAnexo, type Conta, type Lancamento } from '@/lib/dados'
 import { dePocketDate, mesAtual } from '@/lib/format'
 import type { Categoria, Cartao } from '@/lib/dados'
 import type { EstadoGrid, GrupoFonte, LancamentoGrid } from '@/types/financeiro'
@@ -21,8 +21,16 @@ function nomeDestinoGrid(l: Lancamento, contas: Conta[], cartoes: Cartao[] = [])
   return '—'
 }
 
-/** O schema não tem campo de anexo: sempre null (coluna omitida). */
-function anexoDe(_l: Lancamento): string | null {
+/** URL do anexo de um lançamento (null quando não tem). */
+function anexoDe(l: Lancamento): string | null {
+  const url = urlAnexo(l)
+  return url === '' ? null : url
+}
+
+/** Nome amigável do anexo (o arquivo ou a própria URL); null quando não tem. */
+function anexoNomeDe(l: Lancamento): string | null {
+  if (l.anexo) return l.anexo
+  if (l.anexo_url) return l.anexo_url
   return null
 }
 
@@ -123,6 +131,7 @@ export function useFinanceiroGrid(): EstadoGrid {
         destino: nomeDestinoGrid(l, contas, cartoes),
         pago: l.pago,
         anexo: anexoDe(l),
+        anexoNome: anexoNomeDe(l),
       })
       mapa.set(fonteId, lista)
     }

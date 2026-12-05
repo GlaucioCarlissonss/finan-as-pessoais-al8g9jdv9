@@ -12,7 +12,10 @@ export type LancamentoGrid = {
   categoria: string
   destino: string
   pago: boolean
+  /** URL do anexo (arquivo do PocketBase ou URL externa); null quando não tem. */
   anexo: string | null
+  /** Nome do arquivo/URL para exibir (null quando não tem anexo). */
+  anexoNome: string | null
 }
 
 /** Um fonte (conta) com seus lançamentos do mês, somados. */

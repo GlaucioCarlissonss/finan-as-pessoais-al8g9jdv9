@@ -43,9 +43,14 @@ routerAdd('GET', API_BASE_PATH + 'docs', (e) => {
         mapeamento: {
           descricao:
             'fontes = coleção contas; receitas = lancamentos_user com tipo="receita"; despesas = lancamentos_user com tipo="despesa".',
-          camposIgnorados: ['formaPagamento', 'recorrencia', 'anexoUrl'],
+          camposIgnorados: ['formaPagamento', 'recorrencia'],
+          anexo: {
+            descricao:
+              'Cada lançamento pode ter um anexo: arquivo enviado pelo app (campo anexo) ou URL externa (campo anexo_url, informado como anexoUrl no body). A resposta traz anexo = { nome, url } e anexo_url; ambos vazios quando não há anexo. A URL externa tem prioridade sobre o arquivo quando os dois existem.',
+            anexoUrl: 'opcional no POST/PUT de receitas/despesas, string URL http(s)',
+          },
           observacao:
-            'formaPagamento, recorrencia e anexoUrl são aceitos e silenciosamente ignorados (não existem no schema). Para texto livre use observacao.',
+            'formaPagamento e recorrencia são aceitos e silenciosamente ignorados (não existem no schema). Para texto livre use observacao.',
         },
         endpoints: [
           {
@@ -82,7 +87,7 @@ routerAdd('GET', API_BASE_PATH + 'docs', (e) => {
               pago: 'opcional, boolean',
               formaPagamento: 'opcional, ignorado (sem campo no schema)',
               recorrencia: 'opcional (unica|mensal|semanal|anual), ignorado (sem campo no schema)',
-              anexoUrl: 'opcional, ignorado (sem campo no schema)',
+              anexoUrl: 'opcional, string URL http(s) do anexo (salvo em anexo_url)',
             },
             headers: headerChave,
             resposta: { success: true, data: 'registro criado' },
@@ -101,6 +106,7 @@ routerAdd('GET', API_BASE_PATH + 'docs', (e) => {
               categoria: 'opcional',
               observacao: 'opcional',
               pago: 'opcional, boolean',
+              anexoUrl: 'opcional, string URL http(s) do anexo (salvo em anexo_url)',
             },
             headers: headerChave,
             resposta: { success: true, data: 'registro atualizado' },
@@ -149,7 +155,7 @@ routerAdd('GET', API_BASE_PATH + 'docs', (e) => {
               pago: 'opcional, boolean',
               formaPagamento: 'opcional, ignorado (sem campo no schema)',
               recorrencia: 'opcional (unica|mensal|semanal|anual), ignorado (sem campo no schema)',
-              anexoUrl: 'opcional, ignorado (sem campo no schema)',
+              anexoUrl: 'opcional, string URL http(s) do anexo (salvo em anexo_url)',
             },
             headers: headerChave,
             resposta: { success: true, data: 'registro criado' },
@@ -168,6 +174,7 @@ routerAdd('GET', API_BASE_PATH + 'docs', (e) => {
               categoria: 'opcional',
               observacao: 'opcional',
               pago: 'opcional, boolean',
+              anexoUrl: 'opcional, string URL http(s) do anexo (salvo em anexo_url)',
             },
             headers: headerChave,
             resposta: { success: true, data: 'registro atualizado' },
