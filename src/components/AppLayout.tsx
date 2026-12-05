@@ -24,6 +24,7 @@ import {
   List,
   Menu,
   PiggyBank,
+  Table2,
   Target,
   Wallet,
 } from 'lucide-react'
@@ -37,6 +38,7 @@ export const ROTAS = [
   { to: '/orcamentos', rotulo: 'Orçamentos', icone: Target },
   { to: '/objetivos', rotulo: 'Objetivos', icone: PiggyBank },
   { to: '/relatorios', rotulo: 'Relatórios', icone: BarChart3 },
+  { to: '/dashboard-financeiro', rotulo: 'Dashboard Financeiro', icone: Table2 },
 ] as const
 
 /* Índices das rotas que aparecem na barra inferior do mobile. */

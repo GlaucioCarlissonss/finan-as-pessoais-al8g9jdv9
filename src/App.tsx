@@ -15,6 +15,7 @@ import Categorias from '@/pages/Categorias'
 import Orcamentos from '@/pages/Orcamentos'
 import Objetivos from '@/pages/Objetivos'
 import Relatorios from '@/pages/Relatorios'
+import DashboardFinanceiro from '@/pages/DashboardFinanceiro'
 import NotFound from '@/pages/NotFound'
 import { ModalLancamento } from '@/components/ModalLancamento'
 import { SpinnerCentral } from '@/components/SpinnerCentral'
@@ -78,6 +79,7 @@ function AppInterno() {
             path="/relatorios"
             element={<Relatorios dados={dados} mes={mes} onMes={setMes} />}
           />
+          <Route path="/dashboard-financeiro" element={<DashboardFinanceiro />} />
           <Route path="*" element={<NotFound />} />
         </Route>
       </Routes>
