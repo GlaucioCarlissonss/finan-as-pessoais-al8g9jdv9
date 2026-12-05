@@ -10,6 +10,7 @@ type AuthCtx = {
   carregandoSessao: boolean
   entrar: (email: string, senha: string) => Promise<void>
   cadastrar: (nome: string, email: string, senha: string) => Promise<void>
+  salvarNome: (nome: string) => Promise<void>
   sair: () => void
 }
 
@@ -57,6 +58,12 @@ export function ProvedorAuth({ children }: { children: ReactNode }) {
         await pb.collection('users').authWithPassword(email, senha)
         setUsuario(perfil())
         await garantirCategoriasPadrao().catch(() => undefined)
+      },
+      async salvarNome(novoNome: string) {
+        if (!usuario) throw new Error('sem sessão')
+        await pb.collection('users').update(usuario.id, { name: novoNome })
+        await pb.collection('users').authRefresh()
+        setUsuario(perfil())
       },
       async cadastrar(nome, email, senha) {
         await pb

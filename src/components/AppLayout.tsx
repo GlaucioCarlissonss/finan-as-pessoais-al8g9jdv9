@@ -1,5 +1,6 @@
-/* Casca do app logado: header com nome do app e mês navegável, sidebar no
-   desktop e navegação inferior no mobile. O mês selecionado vive no App. */
+/* Casca do app logado, no visual do Mobills: header com nome do app e mês
+   navegável, sidebar com botão "+ Novo" no topo, avatar com menu Sair,
+   navegação inferior no mobile. O mês selecionado vive no App. */
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useEffect, useRef } from 'react'
 import { useAuth } from '@/hooks/useAuth'
@@ -13,19 +14,30 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { cn } from '@/lib/utils'
-import { useState } from 'react'
 import {
   BarChart3,
   ChevronLeft,
   ChevronRight,
+  CircleHelp,
   CreditCard,
   LayoutGrid,
   List,
+  LogOut,
   Menu,
   PiggyBank,
+  Settings,
   Table2,
   Target,
+  Plus,
   Wallet,
 } from 'lucide-react'
 
@@ -39,12 +51,32 @@ export const ROTAS = [
   { to: '/objetivos', rotulo: 'Objetivos', icone: PiggyBank },
   { to: '/relatorios', rotulo: 'Relatórios', icone: BarChart3 },
   { to: '/dashboard-financeiro', rotulo: 'Dashboard Financeiro', icone: Table2 },
+  { to: '/configuracoes', rotulo: 'Configurações', icone: Settings },
+  { to: '/ajuda', rotulo: 'Central de Ajuda', icone: CircleHelp },
 ] as const
 
 /* Índices das rotas que aparecem na barra inferior do mobile. */
 const NA_BARRA = [0, 1, 3, 5, 7]
 
-export function AppLayout() {
+/* Rotas "antigas" da sidebar, exibidas antes de Configurações e Ajuda. */
+const ROTAS_PRINCIPAIS = ROTAS.slice(0, 9)
+
+function iniciais(nome: string): string {
+  const partes = nome.trim().split(/\s+/).filter(Boolean)
+  if (partes.length === 0) return '?'
+  if (partes.length === 1) return partes[0].slice(0, 2).toUpperCase()
+  return (partes[0][0] + partes[partes.length - 1][0]).toUpperCase()
+}
+
+export function AppLayout({
+  mes,
+  onMes,
+  onNovo,
+}: {
+  mes: string
+  onMes: (m: string) => void
+  onNovo: () => void
+}) {
   const { sair, usuario } = useAuth()
   const { pathname } = useLocation()
   const mainRef = useRef<HTMLElement>(null)
@@ -82,9 +114,78 @@ export function AppLayout() {
 
           <span className="ml-auto" />
 
-          <Button variant="ghost" size="sm" className="shrink-0 text-slate-600" onClick={sair}>
-            Sair
+          <Button
+            variant="ghost"
+            size="sm"
+            className="shrink-0 text-slate-600"
+            onClick={() => onMes(deslocarMes(mes, -1))}
+            aria-label={`Mês anterior, ${nomeMes(deslocarMes(mes, -1))}`}
+          >
+            <ChevronLeft aria-hidden="true" className="size-4" />
           </Button>
+          <span
+            className="w-28 text-center text-sm font-semibold text-slate-700"
+            aria-live="polite"
+          >
+            {nomeMes(mes)}
+          </span>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="shrink-0 text-slate-600"
+            onClick={() => onMes(deslocarMes(mes, 1))}
+            aria-label={`Próximo mês, ${nomeMes(deslocarMes(mes, 1))}`}
+          >
+            <ChevronRight aria-hidden="true" className="size-4" />
+          </Button>
+
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                className="ml-2 flex shrink-0 items-center gap-2 rounded-full p-1 pr-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                aria-label="Menu do usuário"
+              >
+                <span
+                  aria-hidden="true"
+                  className="flex size-8 items-center justify-center rounded-full bg-violet-500 text-xs font-bold text-white"
+                >
+                  {iniciais(usuario?.nome || 'usuário')}
+                </span>
+                <span className="hidden max-w-32 truncate text-sm font-medium text-slate-700 sm:block">
+                  {usuario?.nome}
+                </span>
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-56">
+              <DropdownMenuLabel>
+                <p className="truncate text-sm font-semibold">{usuario?.nome}</p>
+                <p className="truncate text-xs font-normal text-slate-500">{usuario?.email}</p>
+              </DropdownMenuLabel>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem asChild>
+                <NavLink to="/configuracoes">
+                  <Settings aria-hidden="true" className="size-4" />
+                  Configurações
+                </NavLink>
+              </DropdownMenuItem>
+              <DropdownMenuItem asChild>
+                <NavLink to="/ajuda">
+                  <CircleHelp aria-hidden="true" className="size-4" />
+                  Central de Ajuda
+                </NavLink>
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                variant="destructive"
+                onClick={sair}
+                className="text-rose-600 focus:text-rose-700"
+              >
+                <LogOut aria-hidden="true" className="size-4" />
+                Sair
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       </header>
 
@@ -93,7 +194,30 @@ export function AppLayout() {
           aria-label="Principal"
           className="sticky top-14 hidden h-[calc(100dvh-3.5rem)] w-52 shrink-0 flex-col gap-1 border-r border-slate-200 p-3 md:flex"
         >
-          {ROTAS.map((r) => (
+          <Button
+            onClick={onNovo}
+            className="mb-2 h-11 w-full justify-start gap-3 rounded-full bg-violet-600 text-base font-semibold text-white hover:bg-violet-700 focus-visible:ring-2 focus-visible:ring-violet-400 focus-visible:ring-offset-2"
+          >
+            <Plus aria-hidden="true" className="size-5" />
+            Novo
+          </Button>
+          {ROTAS_PRINCIPAIS.map((r) => (
+            <NavLink
+              key={r.to}
+              to={r.to}
+              className={({ isActive }) =>
+                cn(
+                  'flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                  isActive && 'bg-emerald-50 font-semibold text-emerald-700',
+                )
+              }
+            >
+              <r.icone aria-hidden="true" className="size-4" />
+              {r.rotulo}
+            </NavLink>
+          ))}
+          <div className="my-2 border-t border-slate-200" />
+          {ROTAS.slice(9).map((r) => (
             <NavLink
               key={r.to}
               to={r.to}
