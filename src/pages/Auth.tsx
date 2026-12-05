@@ -73,14 +73,16 @@ export default function Auth() {
   }
 
   return (
-    <main className="flex min-h-dvh items-center justify-center bg-gradient-to-b from-emerald-50 to-white p-4">
+    <main className="flex min-h-dvh items-center justify-center bg-gradient-to-b from-emerald-50 to-white p-4 dark:bg-none dark:bg-background">
       <div className="w-full max-w-md">
         <div className="mb-6 flex flex-col items-center gap-2 text-center">
           <span className="flex size-14 items-center justify-center rounded-2xl bg-emerald-500 text-white">
             <Wallet aria-hidden="true" className="size-7" />
           </span>
           <h1 className="text-3xl font-bold tracking-tight text-slate-900">Meu Bolso</h1>
-          <p className="text-sm text-slate-600">Controle financeiro pessoal, simples e completo.</p>
+          <p className="text-sm text-slate-600 dark:text-slate-300">
+            Controle financeiro pessoal, simples e completo.
+          </p>
         </div>
 
         <Card>

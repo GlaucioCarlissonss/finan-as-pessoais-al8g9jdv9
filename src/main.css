@@ -64,48 +64,190 @@
   }
 
   .dark {
-    /* Change the colors to match the design system consistent with the dark mode */
-    --background: 222.2 84% 4.9%;
-    --foreground: 210 40% 98%;
+    /* Tema escuro neutro (sem tom azul-marinho): fundo grafite, cards mais claros. */
+    --background: 220 13% 9%;
+    --foreground: 210 20% 96%;
 
-    --card: 222.2 84% 4.9%;
-    --card-foreground: 210 40% 98%;
+    --card: 220 12% 13%;
+    --card-foreground: 210 20% 96%;
 
-    --popover: 222.2 84% 4.9%;
-    --popover-foreground: 210 40% 98%;
+    --popover: 220 12% 12%;
+    --popover-foreground: 210 20% 96%;
 
-    --primary: 210 40% 98%;
-    --primary-foreground: 222.2 84% 4.9%;
+    --primary: 210 40% 96%;
+    --primary-foreground: 220 13% 10%;
 
-    --secondary: 222.2 84% 4.9%;
-    --secondary-foreground: 210 40% 98%;
+    --secondary: 220 10% 20%;
+    --secondary-foreground: 210 20% 96%;
 
-    --muted: 222.2 84% 4.9%;
-    --muted-foreground: 215.4 16.3% 46.9%;
+    --muted: 220 10% 18%;
+    --muted-foreground: 218 11% 72%;
 
-    --accent: 222.2 84% 4.9%;
-    --accent-foreground: 210 40% 98%;
+    --accent: 220 10% 20%;
+    --accent-foreground: 210 20% 96%;
 
-    --destructive: 0 84.2% 60.2%;
-    --destructive-foreground: 210 40% 98%;
+    --destructive: 0 72% 56%;
+    --destructive-foreground: 210 20% 98%;
 
-    --border: 222.2 84% 4.9%;
-    --input: 222.2 84% 4.9%;
-    --ring: 214.3 31.8% 91.4%;
-    --sidebar-background: 222.2 84% 4.9%;
-    --sidebar-foreground: 210 40% 98%;
-    --sidebar-primary: 222.2 84% 4.9%;
+    --border: 220 10% 24%;
+    --input: 220 10% 28%;
+    --ring: 160 84% 45%;
+    --sidebar-background: 220 12% 11%;
+    --sidebar-foreground: 210 20% 96%;
+    --sidebar-primary: 160 84% 45%;
     --sidebar-primary-foreground: 0 0% 100%;
-    --sidebar-accent: 222.2 84% 4.9%;
-    --sidebar-accent-foreground: 210 40% 98%;
-    --sidebar-border: 222.2 84% 4.9%;
-    --sidebar-ring: 222.2 84% 4.9%;
+    --sidebar-accent: 220 10% 20%;
+    --sidebar-accent-foreground: 210 20% 96%;
+    --sidebar-border: 220 10% 22%;
+    --sidebar-ring: 160 84% 45%;
 
-    --chart-1: 270 100% 44%;
-    --chart-2: 164 100% 38%;
-    --chart-3: 43 100% 32%;
-    --chart-4: 340 100% 50%;
-    --chart-5: 10 100% 50%;
+    --chart-1: 160 84% 45%;
+    --chart-2: 199 89% 58%;
+    --chart-3: 262 83% 66%;
+    --chart-4: 43 96% 56%;
+    --chart-5: 340 82% 60%;
+  }
+
+  /* Contraste real no escuro: o app usa classes slate fixas (sem variante dark:)
+     em todo o layout, tabelas, formulários e gráficos. Os overrides abaixo só
+     valem dentro de .dark e não alteram em nada o tema claro. */
+  .dark {
+    color-scheme: dark;
+  }
+
+  .dark .bg-slate-50 {
+    background-color: hsl(220 13% 9%);
+  }
+  .dark .bg-slate-100 {
+    background-color: hsl(220 10% 18%);
+  }
+  .dark .bg-white {
+    background-color: hsl(220 12% 13%);
+  }
+  .dark .text-slate-900 {
+    color: hsl(210 20% 96%);
+  }
+  .dark .text-slate-800 {
+    color: hsl(210 14% 89%);
+  }
+  .dark .text-slate-700 {
+    color: hsl(213 12% 80%);
+  }
+  .dark .text-slate-600 {
+    color: hsl(216 10% 71%);
+  }
+  .dark .text-slate-500 {
+    color: hsl(218 11% 68%);
+  }
+  .dark .text-slate-400 {
+    color: hsl(218 10% 58%);
+  }
+  .dark .text-slate-300 {
+    color: hsl(218 9% 48%);
+  }
+  .dark .border-slate-200 {
+    border-color: hsl(220 10% 24%);
+  }
+  .dark .border-slate-300 {
+    border-color: hsl(220 10% 30%);
+  }
+  .dark .border-slate-100 {
+    border-color: hsl(220 10% 20%);
+  }
+  .dark .divide-slate-100 > :not([hidden]) ~ :not([hidden]) {
+    border-color: hsl(220 10% 20%);
+  }
+  .dark .hover\:bg-slate-100:hover {
+    background-color: hsl(220 10% 20%);
+  }
+  .dark .hover\:bg-slate-50:hover {
+    background-color: hsl(220 10% 17%);
+  }
+  .dark .hover\:bg-slate-50\/60:hover {
+    background-color: hsl(220 11% 16%);
+  }
+  .dark .hover\:bg-slate-50\/70:hover {
+    background-color: hsl(220 11% 16%);
+  }
+  .dark .bg-slate-50\/60 {
+    background-color: hsl(220 11% 15%);
+  }
+  .dark .bg-slate-50\/70 {
+    background-color: hsl(220 11% 15%);
+  }
+  .dark .bg-slate-100\/80 {
+    background-color: hsl(220 10% 19%);
+  }
+
+  /* Estados de destaque verde/vermelho/âmbar (ativos, hovers e badges). */
+  .dark .bg-emerald-50 {
+    background-color: hsl(160 84% 14%);
+  }
+  .dark .bg-emerald-50\/50 {
+    background-color: hsl(160 84% 12% / 0.5);
+  }
+  .dark .hover\:bg-emerald-50\/50:hover {
+    background-color: hsl(160 84% 13% / 0.6);
+  }
+  .dark .bg-rose-50 {
+    background-color: hsl(350 80% 16%);
+  }
+  .dark .bg-rose-50\/50 {
+    background-color: hsl(350 80% 14% / 0.5);
+  }
+  .dark .hover\:bg-rose-50\/50:hover {
+    background-color: hsl(350 80% 15% / 0.6);
+  }
+  .dark .bg-amber-100 {
+    background-color: hsl(43 96% 22%);
+  }
+  .dark .text-amber-700 {
+    color: hsl(43 96% 74%);
+  }
+  .dark .text-emerald-700 {
+    color: hsl(160 84% 55%);
+  }
+  .dark .text-rose-700 {
+    color: hsl(350 90% 70%);
+  }
+  .dark .text-rose-600 {
+    color: hsl(350 90% 68%);
+  }
+  .dark .text-red-600 {
+    color: hsl(0 90% 68%);
+  }
+  .dark .text-blue-600 {
+    color: hsl(199 89% 66%);
+  }
+
+  /* Cores fixas de fundo de marca: mantêm o tom, só clareiam o suficiente para
+     o texto branco continuar legível (mantidas do tema claro). */
+  .dark .bg-emerald-500,
+  .dark .hover\:bg-emerald-600:hover {
+    background-color: hsl(160 84% 39%);
+  }
+  .dark .bg-violet-600,
+  .dark .hover\:bg-violet-700:hover {
+    background-color: hsl(262 83% 58%);
+  }
+  .dark .bg-violet-500 {
+    background-color: hsl(262 83% 62%);
+  }
+
+  /* Gráficos recharts: eixos, legendas e tooltips legíveis no escuro. */
+  .dark .recharts-text {
+    fill: hsl(218 11% 72%);
+  }
+  .dark .recharts-cartesian-grid line {
+    stroke: hsl(220 10% 22%);
+  }
+  .dark .recharts-default-legend {
+    color: hsl(210 20% 96%);
+  }
+  .dark .recharts-default-tooltip {
+    background-color: hsl(220 12% 14%) !important;
+    border: 1px solid hsl(220 10% 24%) !important;
+    color: hsl(210 20% 96%) !important;
   }
 
   /* NEVER REMOVE THIS */
