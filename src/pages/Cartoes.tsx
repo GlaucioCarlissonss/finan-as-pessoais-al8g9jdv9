@@ -4,8 +4,14 @@ import { useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 import { type DadosApp } from '@/hooks/useDados'
 import { criar, atualizar, remover, type Cartao, type Lancamento } from '@/lib/dados'
-import { moeda, deslocarMes, rotuloMes } from '@/lib/format'
-import { mesFatura, limiteUsado, limiteDisponivel } from '@/lib/fatura'
+import { moeda, deslocarMes, hoje, rotuloMes } from '@/lib/format'
+import {
+  faturaAberta,
+  lancamentosDaFatura,
+  limiteUsado,
+  limiteDisponivel,
+  periodoFaturaAtual,
+} from '@/lib/fatura'
 import { LinhaLancamento } from '@/components/pecas'
 import { ModalLancamento } from '@/components/ModalLancamento'
 import {
@@ -50,7 +56,15 @@ export default function Cartoes({ dados, mes, onMes }: Props) {
   const [aberto, setAberto] = useState(false)
   const [editando, setEditando] = useState<Cartao | null>(null)
   const [form, setForm] = useState(VAZIO)
-  const [erros, setErros] = useState<{ nome?: string; limite_total?: string }>({})
+  const [erros, setErros] = useState<{
+    nome?: string
+    limite_total?: string
+    dia_fechamento?: string
+    dia_vencimento?: string
+  }>({})
+  /* Fatura exibida no detalhe: começa na fatura corrente do cartão, não no
+     mês global (o seletor de mês da barra lateral filtra outras telas). */
+  const [mesDetalhe, setMesDetalhe] = useState<string | null>(null)
   const [salvando, setSalvando] = useState(false)
   const [excluir, setExcluir] = useState<Cartao | null>(null)
   const [modalLanc, setModalLanc] = useState(false)
@@ -61,6 +75,11 @@ export default function Cartoes({ dados, mes, onMes }: Props) {
     setForm(VAZIO)
     setErros({})
     setAberto(true)
+  }
+
+  function abrirDetalhe(c: Cartao) {
+    setDetalhe(c)
+    setMesDetalhe(null) // volta a iniciar na fatura corrente do cartão
   }
 
   function abrirEdicao(c: Cartao) {
@@ -82,6 +101,17 @@ export default function Cartoes({ dados, mes, onMes }: Props) {
     const lim = Number(form.limite_total.replace(',', '.'))
     if (!form.limite_total.trim() || !Number.isFinite(lim) || lim <= 0)
       e.limite_total = 'Informe um limite maior que zero.'
+    const erroDia = (rotulo: string, bruto: string): string | undefined => {
+      if (!bruto.trim()) return `Informe o dia de ${rotulo}.`
+      const n = Number(bruto)
+      if (!Number.isInteger(n) || n < 1 || n > 28)
+        return `O dia de ${rotulo} deve ser entre 1 e 28.`
+      return undefined
+    }
+    const erroFecha = erroDia('fechamento', form.dia_fechamento)
+    const erroVenc = erroDia('vencimento', form.dia_vencimento)
+    if (erroFecha) e.dia_fechamento = erroFecha
+    if (erroVenc) e.dia_vencimento = erroVenc
     setErros(e)
     return Object.keys(e).length === 0
   }
@@ -94,8 +124,8 @@ export default function Cartoes({ dados, mes, onMes }: Props) {
       const payload = {
         nome: form.nome.trim(),
         limite_total: Number(form.limite_total.replace(',', '.')),
-        dia_fechamento: Math.min(Math.max(Number(form.dia_fechamento) || 1, 1), 28),
-        dia_vencimento: Math.min(Math.max(Number(form.dia_vencimento) || 10, 1), 28),
+        dia_fechamento: Number(form.dia_fechamento),
+        dia_vencimento: Number(form.dia_vencimento),
         cor: form.cor,
       }
       if (editando) await atualizar('cartoes_fatura', editando.id, payload)
@@ -123,12 +153,13 @@ export default function Cartoes({ dados, mes, onMes }: Props) {
 
   /* ---------- detalhe do cartão ---------- */
   if (detalhe) {
-    const lancFatura = lancamentos
-      .filter((l) => l.cartao_id === detalhe.id && mesFatura(l, detalhe) === mes)
-      .sort((a, b) => b.data.localeCompare(a.data))
+    const mesFaturaDetalhe = mesDetalhe ?? periodoFaturaAtual(detalhe).mes
+    const lancFatura = lancamentosDaFatura(detalhe, lancamentos, mesFaturaDetalhe)
     const totalFatura = lancFatura.reduce((s, l) => s + l.valor, 0)
     const utilizado = limiteUsado(detalhe, lancamentos)
     const disponivel = limiteDisponivel(detalhe, lancamentos)
+    const faturaCorrenteMes = periodoFaturaAtual(detalhe).mes
+    const faturaCorrente = faturaAberta(detalhe, lancamentos)
 
     return (
       <div className="space-y-4 p-4">
@@ -147,6 +178,9 @@ export default function Cartoes({ dados, mes, onMes }: Props) {
           <p className="text-sm opacity-90">{detalhe.nome}</p>
           <p className="mt-1 text-3xl font-bold tabular-nums">{moeda(disponivel)}</p>
           <p className="text-xs opacity-80">limite disponível de {moeda(detalhe.limite_total)}</p>
+          <p className="mt-2 text-sm font-medium opacity-95">
+            Fatura atual: {moeda(faturaCorrente)}
+          </p>
           <div className="mt-3">
             <Progress
               value={
@@ -170,18 +204,18 @@ export default function Cartoes({ dados, mes, onMes }: Props) {
               variant="ghost"
               size="icon"
               aria-label="Fatura anterior"
-              onClick={() => onMes(deslocarMes(mes, -1))}
+              onClick={() => setMesDetalhe(deslocarMes(mesFaturaDetalhe, -1))}
             >
               <ChevronLeft aria-hidden="true" />
             </Button>
             <span className="min-w-28 text-center text-sm font-semibold text-slate-700">
-              Fatura {rotuloMes(mes)}
+              Fatura {rotuloMes(mesFaturaDetalhe)}
             </span>
             <Button
               variant="ghost"
               size="icon"
               aria-label="Próxima fatura"
-              onClick={() => onMes(deslocarMes(mes, 1))}
+              onClick={() => setMesDetalhe(deslocarMes(mesFaturaDetalhe, 1))}
             >
               <ChevronRight aria-hidden="true" />
             </Button>
@@ -202,6 +236,20 @@ export default function Cartoes({ dados, mes, onMes }: Props) {
             </Button>
           </div>
         </div>
+
+        {mesFaturaDetalhe !== faturaCorrenteMes && (
+          <p className="text-sm text-slate-500">
+            Mostrando uma fatura antiga/futura — a fatura atual está em{' '}
+            <button
+              type="button"
+              className="font-medium text-emerald-600 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              onClick={() => setMesDetalhe(null)}
+            >
+              {rotuloMes(faturaCorrenteMes)}
+            </button>
+            .
+          </p>
+        )}
 
         <Card>
           <CardContent className="pt-4">
@@ -300,26 +348,46 @@ export default function Cartoes({ dados, mes, onMes }: Props) {
                   <Input
                     id="cc-fecha"
                     inputMode="numeric"
+                    autoComplete="off"
                     value={form.dia_fechamento}
                     onChange={(e) =>
                       setForm((f) => ({ ...f, dia_fechamento: e.target.value.replace(/\D/g, '') }))
                     }
                     maxLength={2}
+                    placeholder="1–28"
+                    aria-invalid={Boolean(erros.dia_fechamento)}
+                    aria-describedby={erros.dia_fechamento ? 'cc-fecha-erro' : undefined}
+                    className="h-11"
                     required
                   />
+                  {erros.dia_fechamento && (
+                    <p id="cc-fecha-erro" className="text-xs font-medium text-red-600">
+                      {erros.dia_fechamento}
+                    </p>
+                  )}
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="cc-venc">Dia de vencimento</Label>
                   <Input
                     id="cc-venc"
                     inputMode="numeric"
+                    autoComplete="off"
                     value={form.dia_vencimento}
                     onChange={(e) =>
                       setForm((f) => ({ ...f, dia_vencimento: e.target.value.replace(/\D/g, '') }))
                     }
                     maxLength={2}
+                    placeholder="1–28"
+                    aria-invalid={Boolean(erros.dia_vencimento)}
+                    aria-describedby={erros.dia_vencimento ? 'cc-venc-erro' : undefined}
+                    className="h-11"
                     required
                   />
+                  {erros.dia_vencimento && (
+                    <p id="cc-venc-erro" className="text-xs font-medium text-red-600">
+                      {erros.dia_vencimento}
+                    </p>
+                  )}
                 </div>
               </div>
               <div className="space-y-1.5">
@@ -395,6 +463,7 @@ export default function Cartoes({ dados, mes, onMes }: Props) {
           {cartoes.map((c) => {
             const utilizado = limiteUsado(c, lancamentos)
             const disponivel = limiteDisponivel(c, lancamentos)
+            const fatura = faturaAberta(c, lancamentos)
             const pct = c.limite_total > 0 ? Math.min((utilizado / c.limite_total) * 100, 100) : 0
             return (
               <div
@@ -406,7 +475,7 @@ export default function Cartoes({ dados, mes, onMes }: Props) {
                   type="button"
                   className="absolute inset-0 rounded-2xl focus-visible:outline-none"
                   aria-label={`Ver faturas de ${c.nome}`}
-                  onClick={() => setDetalhe(c)}
+                  onClick={() => abrirDetalhe(c)}
                 />
                 <div className="relative flex items-start justify-between">
                   <p className="font-semibold">{c.nome}</p>
@@ -414,6 +483,9 @@ export default function Cartoes({ dados, mes, onMes }: Props) {
                 </div>
                 <p className="relative mt-2 text-2xl font-bold tabular-nums">{moeda(disponivel)}</p>
                 <p className="relative text-xs opacity-80">disponível de {moeda(c.limite_total)}</p>
+                <p className="relative mt-1 text-sm font-medium opacity-95">
+                  Fatura atual: {moeda(fatura)}
+                </p>
                 <Progress
                   value={pct}
                   className="relative mt-3 h-2 bg-white/25 [&>div]:bg-white"

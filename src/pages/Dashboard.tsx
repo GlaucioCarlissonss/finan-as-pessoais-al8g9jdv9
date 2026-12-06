@@ -5,7 +5,7 @@ import { useMemo } from 'react'
 import type { useDados } from '@/hooks/useDados'
 import { deslocarMes, moeda, nomeMes, rotuloMesCurto, semaforo } from '@/lib/format'
 import { saldoTotal } from '@/hooks/useDados'
-import { faturaAberta, faturasDoCartao } from '@/lib/fatura'
+import { faturaAberta, faturasDoCartao, limiteDisponivel } from '@/lib/fatura'
 import type { Lancamento } from '@/lib/dados'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -61,6 +61,8 @@ export default function Dashboard({ dados, mes, onMes, onEditar }: Props) {
 
   /* Fatura aberta: compras no cartão ainda não pagas. */
   const faturaAbertaTotal = cartoes.reduce((s, c) => s + faturaAberta(c, lancamentos), 0)
+  const limiteDisponivelTotal = cartoes.reduce((s, c) => s + limiteDisponivel(c, lancamentos), 0)
+  const limiteTotalCartoes = cartoes.reduce((s, c) => s + (c.limite_total || 0), 0)
   const faturasAbertas = useMemo(
     () =>
       cartoes
@@ -207,11 +209,13 @@ export default function Dashboard({ dados, mes, onMes, onEditar }: Props) {
             {moeda(faturaAbertaTotal)}
           </p>
           <p className="mt-0.5 text-xs text-slate-500">
-            {faturasAbertas.length > 0
-              ? `${faturasAbertas.length === 1 ? 'fatura' : 'faturas'} ${faturasAbertas
-                  .map(rotuloMesCurto)
-                  .join(', ')} em aberto`
-              : 'nenhuma fatura em aberto'}
+            {limiteTotalCartoes > 0
+              ? `${moeda(limiteDisponivelTotal)} livres de ${moeda(limiteTotalCartoes)}`
+              : faturasAbertas.length > 0
+                ? `${faturasAbertas.length === 1 ? 'fatura' : 'faturas'} ${faturasAbertas
+                    .map(rotuloMesCurto)
+                    .join(', ')} em aberto`
+                : 'nenhuma fatura em aberto'}
           </p>
         </Card>
       </div>
