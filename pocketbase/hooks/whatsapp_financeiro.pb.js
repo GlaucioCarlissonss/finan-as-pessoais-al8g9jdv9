@@ -127,8 +127,85 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
     // mostra o número duas vezes e fica feio.
     t = t.replace(/\d+(?:[.,]\d+)*/g, ' ')
     t = t.replace(/\s+/g, ' ').trim()
+    // "registre 105 do botijão no cartão Itaú" -> "botijão"
+    t = t.replace(/^\s*(registre|registra|registrar|lan[cç]e|lancar|anote|anotar|coloque)\s+/i, '')
+    t = t.replace(/\b(no|na|do|da)\s+cart[aã]o\b.*$/i, '')
+    t = t.replace(/\bno\s+(cr[eé]dito|d[eé]bito)\b/gi, '')
+    t = t.replace(/\s+/g, ' ').trim()
     return (t === '' ? 'Lançamento via WhatsApp' : t).slice(0, 140)
   }
+  // Cartão citado na frase: "no cartão Itaú". Procura pelo nome do cartão
+  // dentro do texto, sem confundir "cartão" sozinho.
+  var cartaoDe = function (uid, texto) {
+    var alvo = String(texto).toLowerCase()
+    if (alvo.indexOf('cart') < 0) return null
+    try {
+      var cs = $app.findRecordsByFilter('cartoes', 'user_id = "' + aspas(uid) + '"', 'nome', 100, 0)
+      var melhor = null
+      var melhorTam = 0
+      for (var i = 0; i < cs.length; i++) {
+        var nome = String(cs[i].getString('nome') || '')
+        var curto = nome.replace(/^cart[aã]o\s+/i, '').toLowerCase()
+        if (curto.length >= 3 && alvo.indexOf(curto) >= 0 && curto.length > melhorTam) {
+          melhor = { id: cs[i].id, nome: nome }
+          melhorTam = curto.length
+        }
+      }
+      return melhor
+    } catch (_) {
+      return null
+    }
+  }
+  // TRANSCRIÇÃO DE ÁUDIO. O Whisper roda na VPS (modelo small, CPU). O áudio
+  // vem em base64 pela Evolution e vai para a ponte, que repassa ao Whisper.
+  // Medido 06/12: áudio real de 10s transcrito com sucesso.
+  // Falha aqui NUNCA derruba o lançamento: devolve '' e o fluxo segue.
+  var transcrever = function (idMsg, instancia) {
+    var urlEv = env('EVOLUTION_API_URL').replace(/\/+$/, '')
+    var keyEv = env('EVOLUTION_API_KEY')
+    var ponte = env('WHISPER_PONTE_URL')
+    if (!urlEv || !keyEv || !ponte) {
+      console.error('[whatsapp-fin] transcricao sem config: ponte=' + (ponte ? 'ok' : 'ausente'))
+      return ''
+    }
+    var b64 = ''
+    try {
+      var r1 = $http.send({
+        url: urlEv + '/chat/getBase64FromMediaMessage/' + instancia,
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', apikey: keyEv },
+        body: JSON.stringify({ message: { key: { id: idMsg } }, convertToMp4: false }),
+        timeout: 60,
+      })
+      if (r1.statusCode >= 400) {
+        console.error('[whatsapp-fin] baixar audio HTTP ' + r1.statusCode)
+        return ''
+      }
+      b64 = String((r1.json || {}).base64 || '')
+    } catch (err) {
+      console.error('[whatsapp-fin] baixar audio: ' + String(err))
+      return ''
+    }
+    if (!b64) return ''
+    try {
+      var r2 = $http.send({
+        url: ponte,
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ file_b64: b64, language: 'pt', filename: 'audio.ogg' }),
+        timeout: 180,
+      })
+      if (r2.statusCode >= 400) {
+        console.error('[whatsapp-fin] ponte HTTP ' + r2.statusCode)
+        return ''
+      }
+      return String((r2.json || {}).text || '').trim()
+    } catch (err) {
+      console.error('[whatsapp-fin] transcrever: ' + String(err))
+      return ''
+    }
+  }
+
   var textoDe = function (msg) {
     if (!msg) return ''
     var t = msg.conversation || ''
@@ -404,7 +481,8 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
     return e.json(200, { ok: true, ignorado: 'sem key.id' })
   }
   var tele = String(remetenteEfetivo).split('@')[0]
-  var texto = textoDe(dados.data && dados.data.message)
+  var msgCarregado = (dados.data && dados.data.message) || {}
+  var texto = textoDe(msgCarregado)
   if (texto === '') {
     return e.json(200, { ok: true, ignorado: 'sem texto' })
   }
@@ -500,6 +578,7 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
     linhas.push('📅 ' + dataBr(dr.d))
     linhas.push('🏷️ ' + (dr.cgn ? dr.cgn : '_sem categoria_'))
     linhas.push('🏦 ' + (dr.ctn ? dr.ctn : '_sem conta_'))
+    if (dr.crn) linhas.push('💳 ' + dr.crn)
     if (!completo) {
       return (
         '📋 *Confira:*\n\n' +
@@ -553,6 +632,7 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
       regOk.set('observacao', ('WhatsApp ' + instancia + ': ' + texto).slice(0, 300))
       if (drOk.ct) regOk.set('conta_id', drOk.ct)
       if (drOk.cg) regOk.set('categoria_id', drOk.cg)
+      if (drOk.cr) regOk.set('cartao_id', drOk.cr)
       try {
         $app.save(regOk)
       } catch (err) {
@@ -585,7 +665,8 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
               '\n📅 ' +
               dataBr(drOk.d) +
               (drOk.cgn ? '\n🏷️ ' + drOk.cgn : '') +
-              (drOk.ctn ? '\n🏦 ' + drOk.ctn : ''),
+              (drOk.ctn ? '\n🏦 ' + drOk.ctn : '') +
+              (drOk.crn ? '\n💳 ' + drOk.crn : ''),
           )
         : false
       registrar(
@@ -710,26 +791,28 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
     }
   }
 
-  // ---- ÁUDIO: não transcrevo ainda — dizer isso, em vez de "não entendi" ----
-  // Antes, áudio caía em "sem_valor" e o dono ouvia "não entendi o valor",
-  // sem saber que o problema é o formato.
-  if (String(texto).indexOf('[áudio') === 0) {
-    var drA = pendente ? lerRascunho(pendente) : null
-    if (numeroReal) {
-      responder(
-        instancia,
-        tele,
-        '🎤 *Ainda não consigo ouvir áudio.*\n\n' +
-          (drA
-            ? 'Ainda estou com um rascunho aberto:\n💸 ' + brl(drA.v) + ' · ' + drA.ds + '\n\n'
-            : '') +
-          'Me mande por escrito, assim:\n\n' +
-          '• _INSS 1570_\n' +
-          '• _padaria 32,50_\n' +
-          '• _uber 18,90 hoje_',
-      )
+  // ---- ÁUDIO: transcreve antes de qualquer coisa --------------------------
+  // O dono fala do próprio celular: "registre R$ 105 do botijão de gás no cartão
+  // Itaú". O Whisper da VPS transcreve e o texto segue o fluxo normal de
+  // rascunho. Se a transcrição falhar, avisa e ensina o formato escrito —
+  // nunca "não entendi o valor" para um áudio.
+  var ehAudio = msgCarregado && msgCarregado.audioMessage
+  if (ehAudio) {
+    var transcrito = transcrever(idMsg, instancia)
+    if (!transcrito) {
+      if (numeroReal) {
+        responder(
+          instancia,
+          tele,
+          '🎤 Recebi seu áudio mas não consegui transcrever agora.\n\n' +
+            'Tenta de novo em instantes ou me manda por escrito:\n' +
+            '• _registre 105 do botijão no cartão Itaú_\n' +
+            '• _padaria 32,50_',
+        )
+      }
+      return e.json(200, { ok: true, ignorado: 'audio_sem_transcricao' })
     }
-    return e.json(200, { ok: true, ignorado: 'audio_sem_transcricao' })
+    texto = transcrito
   }
 
   var vals = valores(texto)
@@ -802,6 +885,7 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
     }
   }
 
+  var cart = cartaoDe(uid, texto)
   var dr = {
     v: valor,
     t: tipo,
@@ -811,6 +895,8 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
     cgn: nomeCat,
     ct: idContaR || '',
     ctn: nomeConta,
+    cr: cart ? cart.id : '',
+    crn: cart ? cart.nome : '',
   }
   var completo = dr.cg !== '' && dr.ct !== ''
   gravarRascunho(dr, completo ? 'aguardando_ok' : 'rascunho', pendente)
