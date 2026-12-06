@@ -370,6 +370,190 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
     return e.json(200, { ok: true, duplicado: true, id: ja[0].id })
   }
 
+  // ==========================================================================
+  // CONVERSA EM ETAPAS (ordem do dono, 06/12/2026)
+  //   1. chega "padaria 32,50" -> monta RASCUNHO e devolve o que entendeu
+  //   2. falta campo -> pergunta (uma por vez)
+  //   3. completo -> pede autorização
+  //   4. só grava com ok/sim/confirmo
+  // Estado em entradas_whatsapp (status rascunho|aguardando_ok, texto=RASCUNHO:{json})
+  // ==========================================================================
+  var PREFIXO = 'RASCUNHO:'
+  var txtLimpo = String(texto).trim()
+  var ehOk = /^(ok|okay|sim|confirmo|autorizo|pode|isso|correto|beleza)$/i.test(txtLimpo)
+  var ehCancelar = /^(cancela|cancelar|nao|não|esquece|deixa)$/i.test(txtLimpo)
+
+  var pendente = null
+  try {
+    var pnd = $app.findRecordsByFilter(
+      'entradas_whatsapp',
+      'user_id = "' +
+        aspas(uid) +
+        '" && instancia = "' +
+        aspas(instancia) +
+        '" && telefone = "' +
+        aspas(tele) +
+        '" && (status = "rascunho" || status = "aguardando_ok")',
+      '-created',
+      1,
+      0,
+    )
+    if (pnd.length > 0) pendente = pnd[0]
+  } catch (_) {}
+
+  var lerRascunho = function (rec) {
+    try {
+      var t = String(rec.getString('texto') || '')
+      if (t.indexOf(PREFIXO) !== 0) return null
+      return JSON.parse(t.slice(PREFIXO.length))
+    } catch (_) {
+      return null
+    }
+  }
+  var gravarRascunho = function (obj, status, rec) {
+    var r = rec
+    if (!r) {
+      r = new Record($app.findCollectionByNameOrId('entradas_whatsapp'))
+      r.set('user_id', uid)
+      r.set('instancia', instancia)
+      r.set('telefone', tele)
+      r.set('evolution_id', '')
+    }
+    r.set('texto', (PREFIXO + JSON.stringify(obj)).slice(0, 1000))
+    r.set('status', status)
+    try {
+      $app.save(r)
+    } catch (err) {
+      console.error('[whatsapp-fin] rascunho: ' + String(err))
+    }
+    return r
+  }
+  var dataBr = function (iso) {
+    var s = String(iso)
+    return s.slice(8, 10) + '/' + s.slice(5, 7) + '/' + s.slice(0, 4)
+  }
+  var textoRascunho = function (dr, completo) {
+    var icone = dr.t === 'receita' ? '💰' : '💸'
+    var linhas = []
+    linhas.push(icone + ' *' + (dr.t === 'receita' ? 'Receita' : 'Despesa') + '*: ' + brl(dr.v))
+    linhas.push('📝 ' + dr.ds)
+    linhas.push('📅 ' + dataBr(dr.d))
+    linhas.push('🏷️ ' + (dr.cgn ? dr.cgn : '_sem categoria_'))
+    linhas.push('🏦 ' + (dr.ctn ? dr.ctn : '_sem conta_'))
+    if (!completo) {
+      return (
+        '📋 *Confira:*\n\n' +
+        linhas.join('\n') +
+        '\n\n❓ *Falta a categoria.*\nResponda com uma, ex.: _Mercado_'
+      )
+    }
+    return (
+      '📋 *Confira antes de registrar:*\n\n' +
+      linhas.join('\n') +
+      '\n\n✅ Responda *ok* para registrar\n✏️ ou mande o valor certo' +
+      '\n🗑️ *cancela* descarta'
+    )
+  }
+
+  // ---- CANCELAR -----------------------------------------------------------
+  if (pendente && ehCancelar) {
+    try {
+      $app.delete(pendente)
+    } catch (_) {}
+    if (numeroReal) responder(instancia, tele, '🗑️ Rascunho cancelado. Nada foi registrado.')
+    return e.json(200, { ok: true, cancelado: true })
+  }
+
+  // ---- AUTORIZOU: grava o rascunho -----------------------------------------
+  if (pendente && ehOk) {
+    var drOk = lerRascunho(pendente)
+    if (drOk) {
+      var regOk = new Record($app.findCollectionByNameOrId('lancamentos_user'))
+      regOk.set('user_id', uid)
+      regOk.set('data', drOk.d)
+      regOk.set('valor', drOk.v)
+      regOk.set('tipo', drOk.t)
+      regOk.set('descricao', drOk.ds)
+      regOk.set('pago', true)
+      regOk.set('chave_externa', 'wa:' + idMsg)
+      regOk.set('fonte', 'whatsapp')
+      regOk.set('observacao', ('WhatsApp ' + instancia + ': ' + texto).slice(0, 300))
+      if (drOk.ct) regOk.set('conta_id', drOk.ct)
+      if (drOk.cg) regOk.set('categoria_id', drOk.cg)
+      try {
+        $app.save(regOk)
+      } catch (err) {
+        var mErro = String(err)
+        if (mErro.indexOf('UNIQUE') >= 0 || mErro.indexOf('unique') >= 0) {
+          try {
+            $app.delete(pendente)
+          } catch (_) {}
+          return e.json(200, { ok: true, duplicado: true })
+        }
+        console.error('[whatsapp-fin] gravar autorizado: ' + mErro)
+        return e.json(500, { ok: false, erro: 'falha_gravacao' })
+      }
+      try {
+        $app.delete(pendente)
+      } catch (_) {}
+      var iconeOk = drOk.t === 'receita' ? '💰' : '💸'
+      var envOk = numeroReal
+        ? responder(
+            instancia,
+            tele,
+            '✅ *Registrado!*\n\n' +
+              iconeOk +
+              ' ' +
+              (drOk.t === 'receita' ? 'Receita' : 'Despesa') +
+              ': ' +
+              brl(drOk.v) +
+              '\n📝 ' +
+              drOk.ds +
+              '\n📅 ' +
+              dataBr(drOk.d) +
+              (drOk.cgn ? '\n🏷️ ' + drOk.cgn : '') +
+              (drOk.ctn ? '\n🏦 ' + drOk.ctn : ''),
+          )
+        : false
+      registrar(
+        uid,
+        instancia,
+        tele,
+        txtLimpo,
+        idMsg,
+        'recebido',
+        'autorizado pelo whatsapp',
+        regOk.id,
+        drOk.v,
+        drOk.d,
+        drOk.t,
+      )
+      return e.json(200, {
+        ok: true,
+        id: regOk.id,
+        valor: drOk.v,
+        tipo: drOk.t,
+        data: drOk.d,
+        confirmacao: envOk ? 'enviada' : 'pulada',
+      })
+    }
+  }
+
+  // ---- RESPONDEU A PERGUNTA: rascunho só esperando categoria ---------------
+  if (pendente && !ehOk) {
+    var drP = lerRascunho(pendente)
+    if (drP && !drP.cg && txtLimpo !== '') {
+      var catResp = categoriaDe(uid, txtLimpo, drP.t)
+      if (catResp) {
+        drP.cg = catResp
+        drP.cgn = txtLimpo.slice(0, 40)
+        gravarRascunho(drP, 'aguardando_ok', pendente)
+        if (numeroReal) responder(instancia, tele, textoRascunho(drP, true))
+        return e.json(200, { ok: true, etapa: 'aguardando_ok' })
+      }
+    }
+  }
+
   var vals = valores(texto)
   var unicos = []
   for (var i = 0; i < vals.length; i++) {
@@ -418,55 +602,47 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
   var tipo = ehReceita(texto) ? 'receita' : 'despesa'
   var dt = dataDe(texto, dados.data && dados.data.messageTimestamp)
   var desc = descricao(texto)
-  var reg = new Record($app.findCollectionByNameOrId('lancamentos_user'))
-  reg.set('user_id', uid)
-  reg.set('data', dt)
-  reg.set('valor', valor)
-  reg.set('tipo', tipo)
-  reg.set('descricao', desc)
-  reg.set('pago', true)
-  reg.set('chave_externa', chaveExt)
-  reg.set('fonte', 'whatsapp')
-  reg.set('observacao', ('WhatsApp ' + instancia + ': ' + texto).slice(0, 300))
-  var conta = contaDe(uid)
-  if (conta) reg.set('conta_id', conta)
-  var cat = categoriaDe(uid, texto, tipo)
-  if (cat) reg.set('categoria_id', cat)
 
-  try {
-    $app.save(reg)
-  } catch (err) {
-    var msg = String(err)
-    if (msg.indexOf('UNIQUE') >= 0 || msg.indexOf('unique') >= 0) {
-      return e.json(200, { ok: true, duplicado: true })
+  // Em vez de gravar direto: monta o rascunho e MOSTRA ao dono.
+  // Só grava quando ele responder ok (bloco acima).
+  var catR = categoriaDe(uid, texto, tipo)
+  var nomeCat = ''
+  if (catR) {
+    try {
+      nomeCat = String($app.findRecordById('categorias_user', catR).getString('nome'))
+    } catch (_) {
+      nomeCat = ''
     }
-    console.error('[whatsapp-fin] gravar ' + chaveExt + ': ' + msg)
-    return e.json(500, { ok: false, erro: 'falha_gravacao' })
+  }
+  var idContaR = contaDe(uid)
+  var nomeConta = ''
+  if (idContaR) {
+    try {
+      nomeConta = String($app.findRecordById('contas', idContaR).getString('nome'))
+    } catch (_) {
+      nomeConta = ''
+    }
   }
 
-  registrar(uid, instancia, tele, texto, idMsg, 'recebido', '', reg.id, valor, dt, tipo)
-  // (1) CONFIRMAÇÃO. Depois de gravar: se falhar, o lançamento fica.
-  var confirmado = false
-  if (numeroReal) {
-    confirmado = responder(
-      instancia,
-      tele,
-      '✅ ' + tipo + ' de ' + brl(valor) + ' registrada: ' + desc,
-    )
-  } else {
-    console.error(
-      '[whatsapp-fin] confirmacao pulada: remetente @lid sem remoteJidAlt (id=' + idMsg + ')',
-    )
+  var dr = {
+    v: valor,
+    t: tipo,
+    d: dt,
+    ds: desc,
+    cg: catR || '',
+    cgn: nomeCat,
+    ct: idContaR || '',
+    ctn: nomeConta,
   }
+  var completo = dr.cg !== '' && dr.ct !== ''
+  gravarRascunho(dr, completo ? 'aguardando_ok' : 'rascunho', pendente)
+
+  var envR = numeroReal ? responder(instancia, tele, textoRascunho(dr, completo)) : false
   return e.json(200, {
     ok: true,
-    id: reg.id,
-    instancia: instancia,
-    valor: valor,
-    tipo: tipo,
-    data: dt,
-    chave_externa: chaveExt,
-    confirmacao: confirmado ? 'enviada' : numeroReal ? 'falhou' : 'sem_numero_real',
+    etapa: completo ? 'aguardando_ok' : 'rascunho',
+    rascunho: dr,
+    confirmacao: envR ? 'enviada' : 'pulada',
   })
 })
 
