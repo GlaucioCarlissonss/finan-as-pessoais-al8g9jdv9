@@ -258,6 +258,17 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
   if (!remetente || remetente.indexOf('@g.us') > 0 || remetente.indexOf('@status') === 0) {
     return e.json(200, { ok: true, ignorado: 'grupo ou status' })
   }
+  // @lid: o WhatsApp novo esconde o número atrás de um identificador interno
+  // (@lid) e o número de verdade vem em remoteJidAlt. Enviar para o lid falha
+  // ou cai no lugar errado — por isso whitelist, registro e confirmação usam
+  // remetenteEfetivo, nunca o @lid cru.
+  var remetenteEfetivo = remetente
+  if (remetente.indexOf('@lid') > 0 && k.remoteJidAlt) {
+    remetenteEfetivo = String(k.remoteJidAlt)
+  }
+  // Sem número real não há para onde responder: o lançamento entra e a
+  // confirmação é pulada (fica no log e na resposta).
+  var numeroReal = remetenteEfetivo.indexOf('@lid') < 0
   // O titular falando consigo mesmo: fromMe=true é a forma principal de uso
   // (o dono manda "padaria 32,50" do próprio celular). Antes isso era
   // descartado e o desenho aprovado em 05/12 não funcionava.
@@ -273,7 +284,7 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
   var deCasa = k.fromMe === true
   if (!deCasa) {
     var listaPermitidos = env('WHATSAPP_TELEFONES_PERMITIDOS')
-    var telefoneLigado = String(remetente).split('@')[0]
+    var telefoneLigado = String(remetenteEfetivo).split('@')[0]
     var liberado = false
     var itensLista = listaPermitidos.split(',')
     for (var il = 0; il < itensLista.length; il++) {
@@ -327,7 +338,7 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
     console.error('[whatsapp-fin] sem key.id — instancia=' + instancia)
     return e.json(200, { ok: true, ignorado: 'sem key.id' })
   }
-  var tele = remetente.split('@')[0]
+  var tele = String(remetenteEfetivo).split('@')[0]
   var texto = textoDe(dados.data && dados.data.message)
   if (texto === '') {
     return e.json(200, { ok: true, ignorado: 'sem texto' })
@@ -420,11 +431,18 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
 
   registrar(uid, instancia, tele, texto, idMsg, 'recebido', '', reg.id, valor, dt, tipo)
   // (1) CONFIRMAÇÃO. Depois de gravar: se falhar, o lançamento fica.
-  var confirmado = responder(
-    instancia,
-    tele,
-    '✅ ' + tipo + ' de ' + brl(valor) + ' registrada: ' + desc,
-  )
+  var confirmado = false
+  if (numeroReal) {
+    confirmado = responder(
+      instancia,
+      tele,
+      '✅ ' + tipo + ' de ' + brl(valor) + ' registrada: ' + desc,
+    )
+  } else {
+    console.error(
+      '[whatsapp-fin] confirmacao pulada: remetente @lid sem remoteJidAlt (id=' + idMsg + ')',
+    )
+  }
   return e.json(200, {
     ok: true,
     id: reg.id,
@@ -433,7 +451,7 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
     tipo: tipo,
     data: dt,
     chave_externa: chaveExt,
-    confirmacao: confirmado ? 'enviada' : 'falhou',
+    confirmacao: confirmado ? 'enviada' : numeroReal ? 'falhou' : 'sem_numero_real',
   })
 })
 
@@ -443,12 +461,34 @@ routerAdd('GET', '/backend/v1/whatsapp/diagnostico', (e) => {
   }
   var temChave = false
   var temConfirmacao = false
+  var evoUrl = ''
+  var evoKey = ''
   try {
     temChave = ($os.getenv('EVOLUTION_WEBHOOK_KEY') || '') !== ''
-    temConfirmacao =
-      ($os.getenv('EVOLUTION_API_URL') || '') !== '' &&
-      ($os.getenv('EVOLUTION_API_KEY') || '') !== ''
+    evoUrl = ($os.getenv('EVOLUTION_API_URL') || '').replace(/\/+$/, '')
+    evoKey = $os.getenv('EVOLUTION_API_KEY') || ''
+    temConfirmacao = evoUrl !== '' && evoKey !== ''
   } catch (_) {}
+  // Prova de vida da Evolution a partir DO SERVIDOR (nao do meu ambiente): e
+  // esta chamada que diz se a confirmacao vai sair. Nao envia mensagem.
+  var evo = { configurado: temConfirmacao, alcancavel: false, estado: 'nao_testado' }
+  if (temConfirmacao) {
+    try {
+      var rEvo = $http.send({
+        url: evoUrl + '/instance/connectionState/grupo-bhc',
+        method: 'GET',
+        headers: { 'Content-Type': 'application/json', apikey: evoKey },
+        timeout: 10,
+      })
+      evo.alcancavel = true
+      evo.http = rEvo.statusCode
+      var dEvo = rEvo.json || {}
+      evo.estado = String((dEvo.instance && dEvo.instance.state) || dEvo.state || 'desconhecido')
+    } catch (err) {
+      evo.estado = 'erro'
+      evo.detalhe = String(err).slice(0, 200)
+    }
+  }
   var total = 0
   try {
     total = $app.findRecordsByFilter('lancamentos_user', '', '', 5000, 0).length
@@ -496,6 +536,7 @@ routerAdd('GET', '/backend/v1/whatsapp/diagnostico', (e) => {
     ok: true,
     chave_configurada: temChave,
     confirmacao_configurada: temConfirmacao,
+    evolution: evo,
     rota: '/backend/v1/whatsapp/webhook',
     mapa_configurado: ($os.getenv('WHATSAPP_FIN_USUARIOS') || '') !== '',
     contas: (function () {
