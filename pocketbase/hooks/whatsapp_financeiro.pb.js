@@ -4,14 +4,27 @@
 /// Grava em lancamentos_user: user_id (dono da instância, nunca do corpo),
 /// data, valor, tipo, descricao, pago=true, chave_externa='wa:<key.id>',
 /// fonte='whatsapp'.
-/// Idempotência: índice único parcial (user_id, chave_externa); reentrega devolve
-/// 200 {duplicado:true}.
-/// Sem valor ou com dois valores: não vira lançamento, fica em
-/// entradas_whatsapp (nao_entendido) com o texto cru e o motivo.
 ///
-/// JSVM: os callbacks rodam em pool separado e NÃO enxergam funções de topo —
+/// CONFIRMAÇÃO (05/12/2026): depois de gravar, responde ao titular na MESMA
+/// instância via Evolution (POST /message/sendText/{instancia}). Se a resposta
+/// falhar, o lançamento NÃO é desfeito — só vai para o log.
+/// O que não virou lançamento recebe uma linha "⚠️" explicando o formato.
+/// Aviso a número não autorizado sai uma vez por número por dia.
+///
+/// SEM LOOP: a confirmação sai pela API, então a Evolution devolve um evento
+/// `send.message`. Ele é ignorado aqui (o hook só entra em messages.upsert) e,
+/// como segunda trava, qualquer texto que comece com ✅/⚠️ também é ignorado —
+/// em algumas versões do Baileys o que a própria instância envia chega como
+/// messages.upsert com fromMe=true, e sem a trava a confirmação viraria
+/// lançamento novo (R$ 41,00 duas vezes).
+///
+/// Idempotência: índice único parcial (user_id, chave_externa); reentrega devolve
+/// 200 {duplicado:true} sem responder de novo.
+///
+/// JSVM: callbacks rodam em pool separado e NÃO enxergam funções de topo —
 /// por isso todo auxiliar é declarado DENTRO do callback.
 /// Corpo da requisição: e.requestInfo().body (e.request.body é ReadCloser).
+/// Filtro de findRecordsByFilter vai LITERAL e escapado ({:x} não funciona).
 
 routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
   var env = function (n) {
@@ -29,6 +42,20 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
   }
   var dataIso = function (a, m, d) {
     return a + '-' + pad2(m) + '-' + pad2(d) + ' 12:00:00.000Z'
+  }
+  // 41 -> "R$ 41,00"; 1234567.5 -> "R$ 1.234.567,50"
+  var brl = function (v) {
+    var n = Math.round(Number(v) * 100) / 100
+    var p = n.toFixed(2).split('.')
+    var inteiro = p[0]
+    var out = ''
+    var cont = 0
+    for (var i = inteiro.length - 1; i >= 0; i--) {
+      out = inteiro.charAt(i) + out
+      cont++
+      if (cont % 3 === 0 && i > 0) out = '.' + out
+    }
+    return 'R$ ' + out + ',' + p[1]
   }
   var numero = function (bruto) {
     var s = String(bruto).replace(/[^\d.,]/g, '')
@@ -78,6 +105,7 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
     if (!t && msg.documentMessage) t = msg.documentMessage.caption || '[documento]'
     if (!t && msg.audioMessage) t = '[áudio]'
     if (!t && msg.videoMessage) t = msg.videoMessage.caption || '[vídeo]'
+    if (!t && msg.stickerMessage) t = '[figurinha]'
     return String(t || '')
   }
   var dataDe = function (texto, tsBruto) {
@@ -156,6 +184,42 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
       console.error('[whatsapp-fin] entradas_whatsapp: ' + String(err))
     }
   }
+  // Responde na MESMA instância, ao número que mandou a mensagem.
+  // Nunca lança: falha aqui não desfaz o lançamento.
+  var responder = function (inst, telefone, texto) {
+    var url = env('EVOLUTION_API_URL').replace(/\/+$/, '')
+    var key = env('EVOLUTION_API_KEY')
+    if (!url || !key) {
+      console.error(
+        '[whatsapp-fin] confirmacao nao enviada: EVOLUTION_API_URL/EVOLUTION_API_KEY ausentes',
+      )
+      return false
+    }
+    try {
+      var res = $http.send({
+        url: url + '/message/sendText/' + encodeURIComponent(inst),
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', apikey: key },
+        body: JSON.stringify({ number: String(telefone), text: String(texto) }),
+        timeout: 20,
+      })
+      if (res.statusCode >= 400) {
+        console.error(
+          '[whatsapp-fin] confirmacao recusada HTTP ' +
+            res.statusCode +
+            ' inst=' +
+            inst +
+            ' corpo=' +
+            String(res.raw || '').slice(0, 300),
+        )
+        return false
+      }
+      return true
+    } catch (err) {
+      console.error('[whatsapp-fin] confirmacao falhou: ' + String(err))
+      return false
+    }
+  }
 
   var chave = env('EVOLUTION_WEBHOOK_KEY')
   if (!chave) {
@@ -179,7 +243,12 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
     dados = {}
   }
   var evento = String(dados.event || '')
+  // (2) SEM DUPLICAR AVISO: a resposta sai pela API e a Evolution devolve
+  // `send.message`. Esse evento nunca vira resposta — só messages.upsert entra.
   if (evento.indexOf('messages.upsert') !== 0) {
+    if (evento.indexOf('send.message') === 0 || evento.indexOf('send_message') === 0) {
+      return e.json(200, { ok: true, ignorado: 'send.message (eco da confirmação)' })
+    }
     return e.json(200, { ok: true, ignorado: evento || '(sem evento)' })
   }
 
@@ -192,15 +261,18 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
   // O titular falando consigo mesmo: fromMe=true é a forma principal de uso
   // (o dono manda "padaria 32,50" do próprio celular). Antes isso era
   // descartado e o desenho aprovado em 05/12 não funcionava.
+  // De quem é a instância — resolvido ANTES da trava de número, porque o aviso
+  // de "não autorizado" precisa de um dono para ser registrado e cobrado.
   // Terceiro só entra se o telefone estiver na whitelist da instância.
+  var dono = donoDe(instancia)
+  if (!dono) {
+    return e.json(200, { ok: false, ignorado: 'sem_usuario_dono' })
+  }
+  var uid = dono.id
+
   var deCasa = k.fromMe === true
   if (!deCasa) {
-    var listaPermitidos = ''
-    try {
-      listaPermitidos = $os.getenv('WHATSAPP_TELEFONES_PERMITIDOS') || ''
-    } catch (_) {
-      listaPermitidos = ''
-    }
+    var listaPermitidos = env('WHATSAPP_TELEFONES_PERMITIDOS')
     var telefoneLigado = String(remetente).split('@')[0]
     var liberado = false
     var itensLista = listaPermitidos.split(',')
@@ -209,10 +281,44 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
       if (digitos !== '' && digitos === telefoneLigado) liberado = true
     }
     if (!liberado) {
+      // Não vira lançamento. O aviso sai UMA vez por número por dia: sem essa
+      // trava, um auto-respondedor do outro lado responde à nossa mensagem e
+      // vira pingue-pongue (foi assim que a auto-resposta de uma igreja criou
+      // despesa de R$ 1,00 na conta do dono, em 06/12). A marca do dia vive em
+      // entradas_whatsapp, cujo evolution_id é único.
+      var hoje = new Date()
+      var diaUTC =
+        hoje.getUTCFullYear() + '-' + pad2(hoje.getUTCMonth() + 1) + '-' + pad2(hoje.getUTCDate())
+      var marcador = 'nao_autorizado:' + telefoneLigado + ':' + diaUTC
+      var jaAvisado = $app.findRecordsByFilter(
+        'entradas_whatsapp',
+        'evolution_id = "' + aspas(marcador) + '"',
+        '',
+        1,
+        0,
+      )
+      if (jaAvisado.length === 0) {
+        registrar(
+          uid,
+          instancia,
+          telefoneLigado,
+          textoDe(dados.data && dados.data.message),
+          marcador,
+          'nao_entendido',
+          'numero nao autorizado',
+        )
+        responder(
+          instancia,
+          telefoneLigado,
+          '⚠️ Este número não está autorizado a lançar aqui. Peça ao titular para incluir o seu número na lista de permitidos.',
+        )
+      }
+      console.error('[whatsapp-fin] numero nao autorizado: ' + telefoneLigado)
       return e.json(200, {
         ok: true,
         ignorado: 'numero nao autorizado',
         telefone: telefoneLigado,
+        avisado: jaAvisado.length === 0 ? 'sim' : 'ja_avisado_hoje',
       })
     }
   }
@@ -226,12 +332,14 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
   if (texto === '') {
     return e.json(200, { ok: true, ignorado: 'sem texto' })
   }
-
-  var dono = donoDe(instancia)
-  if (!dono) {
-    return e.json(200, { ok: false, ignorado: 'sem_usuario_dono' })
+  // (2) Segunda trava contra loop: o que a própria instância escreveu começa
+  // com ✅/⚠️. Em algumas versões do Baileys a mensagem enviada volta como
+  // messages.upsert com fromMe=true; sem esta trava ela viraria lançamento.
+  var inicio = String(texto).replace(/^\s+/, '')
+  if (inicio.indexOf('✅') === 0 || inicio.indexOf('⚠') === 0) {
+    return e.json(200, { ok: true, ignorado: 'eco da nossa confirmacao' })
   }
-  var uid = dono.id
+
   var chaveExt = 'wa:' + idMsg
 
   var ja = $app.findRecordsByFilter(
@@ -242,6 +350,7 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
     0,
   )
   if (ja.length > 0) {
+    // Reentrega: devolve sem gravar e sem responder de novo.
     return e.json(200, { ok: true, duplicado: true, id: ja[0].id })
   }
 
@@ -252,6 +361,7 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
   }
   if (unicos.length === 0) {
     registrar(uid, instancia, tele, texto, idMsg, 'nao_entendido', 'sem valor identificado')
+    responder(instancia, tele, '⚠️ Não entendi o valor. Mande assim: padaria 32,50')
     return e.json(200, { ok: true, ignorado: 'sem_valor' })
   }
   if (unicos.length > 1) {
@@ -264,18 +374,30 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
       'nao_entendido',
       'mais de um valor: ' + unicos.join(' / '),
     )
+    var lista = []
+    for (var iv = 0; iv < unicos.length && iv < 3; iv++) lista.push(brl(unicos[iv]))
+    responder(
+      instancia,
+      tele,
+      '⚠️ Vi ' +
+        unicos.length +
+        ' valores (' +
+        lista.join(' e ') +
+        '). Mande um por mensagem: padaria 32,50',
+    )
     return e.json(200, { ok: true, ignorado: 'valores_ambiguos', valores: unicos })
   }
 
   var valor = unicos[0]
   var tipo = ehReceita(texto) ? 'receita' : 'despesa'
   var dt = dataDe(texto, dados.data && dados.data.messageTimestamp)
+  var desc = descricao(texto)
   var reg = new Record($app.findCollectionByNameOrId('lancamentos_user'))
   reg.set('user_id', uid)
   reg.set('data', dt)
   reg.set('valor', valor)
   reg.set('tipo', tipo)
-  reg.set('descricao', descricao(texto))
+  reg.set('descricao', desc)
   reg.set('pago', true)
   reg.set('chave_externa', chaveExt)
   reg.set('fonte', 'whatsapp')
@@ -297,6 +419,12 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
   }
 
   registrar(uid, instancia, tele, texto, idMsg, 'recebido', '', reg.id, valor, dt, tipo)
+  // (1) CONFIRMAÇÃO. Depois de gravar: se falhar, o lançamento fica.
+  var confirmado = responder(
+    instancia,
+    tele,
+    '✅ ' + tipo + ' de ' + brl(valor) + ' registrada: ' + desc,
+  )
   return e.json(200, {
     ok: true,
     id: reg.id,
@@ -305,6 +433,7 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
     tipo: tipo,
     data: dt,
     chave_externa: chaveExt,
+    confirmacao: confirmado ? 'enviada' : 'falhou',
   })
 })
 
@@ -313,8 +442,12 @@ routerAdd('GET', '/backend/v1/whatsapp/diagnostico', (e) => {
     return e.json(401, { ok: false, erro: 'Sessão necessária.' })
   }
   var temChave = false
+  var temConfirmacao = false
   try {
     temChave = ($os.getenv('EVOLUTION_WEBHOOK_KEY') || '') !== ''
+    temConfirmacao =
+      ($os.getenv('EVOLUTION_API_URL') || '') !== '' &&
+      ($os.getenv('EVOLUTION_API_KEY') || '') !== ''
   } catch (_) {}
   var total = 0
   try {
@@ -338,7 +471,6 @@ routerAdd('GET', '/backend/v1/whatsapp/diagnostico', (e) => {
       0,
     ).length
   } catch (_) {}
-  // Última linha recebida pelo WhatsApp — prova de persistência (sem o texto).
   var ultima = null
   try {
     var ls = $app.findRecordsByFilter('lancamentos_user', 'fonte = "whatsapp"', '-created', 1, 0)
@@ -363,6 +495,7 @@ routerAdd('GET', '/backend/v1/whatsapp/diagnostico', (e) => {
   return e.json(200, {
     ok: true,
     chave_configurada: temChave,
+    confirmacao_configurada: temConfirmacao,
     rota: '/backend/v1/whatsapp/webhook',
     mapa_configurado: ($os.getenv('WHATSAPP_FIN_USUARIOS') || '') !== '',
     contas: (function () {
