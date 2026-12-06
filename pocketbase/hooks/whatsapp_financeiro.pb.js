@@ -324,20 +324,53 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
   // pessoa virava rascunho de lançamento e a pessoa recebia o texto do robô.
   var numeroDaInstancia = ''
   try {
-    var stInst = $http.send({
-      url:
-        ($os.getenv('EVOLUTION_API_URL') || '').replace(/\/+$/, '') +
-        '/instance/connectionState/' +
-        instancia,
-      method: 'GET',
-      headers: { apikey: $os.getenv('EVOLUTION_API_KEY') || '' },
-      timeout: 10,
-    })
-    var donoJid = String(
-      ((stInst.json || {}).instance || {}).ownerJid || (stInst.json || {}).ownerJid || '',
-    )
-    numeroDaInstancia = donoJid.split('@')[0]
-  } catch (_) {}
+    // O número do dono NÃO vem em connectionState (só traz state). A fonte é
+    // fetchInstances, cada item com ownerJid="5583...@s.whatsapp.net".
+    // Guardar em cache de 10 min evita uma chamada HTTP por mensagem.
+    var cache = null
+    try {
+      cache = $app.findRecordsByFilter(
+        'entradas_whatsapp',
+        'evolution_id = "__dono_inst__"',
+        '',
+        1,
+        0,
+      )
+    } catch (_) {}
+    var quando = 0
+    var numeroCache = ''
+    if (cache && cache.length > 0) {
+      numeroCache = cache[0].getString('texto') || ''
+      try {
+        quando = new Date(cache[0].getString('updated')).getTime()
+      } catch (_) {
+        quando = 0
+      }
+    }
+    if (numeroCache && Date.now() - quando < 600000) {
+      numeroDaInstancia = numeroCache
+    } else {
+      var lst = $http.send({
+        url:
+          ($os.getenv('EVOLUTION_API_URL') || '').replace(/\/+$/, '') + '/instance/fetchInstances',
+        method: 'GET',
+        headers: { apikey: $os.getenv('EVOLUTION_API_KEY') || '' },
+        timeout: 15,
+      })
+      var arr = lst.json
+      if (!Array.isArray(arr) && arr && arr.data) arr = arr.data
+      if (Array.isArray(arr)) {
+        for (var ii = 0; ii < arr.length; ii++) {
+          var nm = String(arr[ii].name || arr[ii].instanceName || '')
+          if (nm === instancia) {
+            numeroDaInstancia = String(arr[ii].ownerJid || '').split('@')[0]
+          }
+        }
+      }
+    }
+  } catch (err) {
+    console.error('[whatsapp-fin] dono da instancia: ' + String(err))
+  }
   var altLigado = String(k.remoteJidAlt || '').split('@')[0]
   var deCasa = k.fromMe === true && (altLigado !== '' ? altLigado === numeroDaInstancia : false)
 
