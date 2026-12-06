@@ -56,6 +56,8 @@ function diasDoCartao(c: { dia_fechamento?: number; dia_vencimento?: number }): 
 
 const VAZIO = {
   nome: '',
+  titular: '',
+  final: '',
   limite_total: '',
   dia_fechamento: '1',
   dia_vencimento: '10',
@@ -98,6 +100,8 @@ export default function Cartoes({ dados, mes, onMes }: Props) {
     setEditando(c)
     setForm({
       nome: c.nome,
+      titular: c.titular || '',
+      final: c.final || '',
       limite_total: String(c.limite_total).replace('.', ','),
       dia_fechamento: String(c.dia_fechamento),
       dia_vencimento: String(c.dia_vencimento),
@@ -135,6 +139,8 @@ export default function Cartoes({ dados, mes, onMes }: Props) {
     try {
       const payload = {
         nome: form.nome.trim(),
+        titular: form.titular.trim(),
+        final: form.final.trim(),
         limite_total: Number(form.limite_total.replace(',', '.')),
         dia_fechamento: Number(form.dia_fechamento),
         dia_vencimento: Number(form.dia_vencimento),
@@ -188,6 +194,11 @@ export default function Cartoes({ dados, mes, onMes }: Props) {
           style={{ background: `linear-gradient(135deg, ${detalhe.cor}, ${detalhe.cor}cc)` }}
         >
           <p className="text-sm opacity-90">{detalhe.nome}</p>
+          <p className="mt-0.5 text-xs opacity-75">
+            {[detalhe.titular, detalhe.final ? 'final ' + detalhe.final : '']
+              .filter(Boolean)
+              .join(' · ') || 'titular e final não informados'}
+          </p>
           <p className="mt-1 text-3xl font-bold tabular-nums">{moeda(disponivel)}</p>
           <p className="text-xs opacity-80">limite disponível de {moeda(detalhe.limite_total)}</p>
           <p className="mt-2 text-sm font-medium opacity-95">
@@ -333,6 +344,29 @@ export default function Cartoes({ dados, mes, onMes }: Props) {
                   required
                 />
                 {erros.nome && <p className="text-xs font-medium text-red-600">{erros.nome}</p>}
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor="cc-titular">Titular</Label>
+                  <Input
+                    id="cc-titular"
+                    autoComplete="off"
+                    value={form.titular}
+                    onChange={(e) => setForm((f) => ({ ...f, titular: e.target.value }))}
+                    placeholder="Quem é o titular"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="cc-final">Final do cartão</Label>
+                  <Input
+                    id="cc-final"
+                    autoComplete="off"
+                    inputMode="numeric"
+                    value={form.final}
+                    onChange={(e) => setForm((f) => ({ ...f, final: e.target.value }))}
+                    placeholder="Ex.: 1095"
+                  />
+                </div>
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="cc-limite">Limite total (R$)</Label>
@@ -491,6 +525,10 @@ export default function Cartoes({ dados, mes, onMes }: Props) {
                   <p className="font-semibold">{c.nome}</p>
                   <CreditCard aria-hidden="true" className="size-5 opacity-80" />
                 </div>
+                <p className="relative mt-0.5 text-xs opacity-75">
+                  {[c.titular, c.final ? 'final ' + c.final : ''].filter(Boolean).join(' · ') ||
+                    'titular e final não informados'}
+                </p>
                 <p className="relative mt-2 text-2xl font-bold tabular-nums">{moeda(disponivel)}</p>
                 <p className="relative text-xs opacity-80">disponível de {moeda(c.limite_total)}</p>
                 <p className="relative mt-1 text-sm font-medium opacity-95">

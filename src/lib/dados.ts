@@ -28,6 +28,8 @@ export type Categoria = {
 export type Cartao = {
   id: string
   nome: string
+  titular?: string
+  final?: string
   limite_total: number
   dia_fechamento: number
   dia_vencimento: number
