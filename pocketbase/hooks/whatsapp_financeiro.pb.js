@@ -99,7 +99,11 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
     )
   }
   var descricao = function (texto) {
-    var t = String(texto).replace(/R\$/gi, ' ').replace(/reais/gi, ' ').replace(/\s+/g, ' ').trim()
+    var t = String(texto).replace(/R\$/gi, ' ').replace(/reais/gi, ' ')
+    // Tira o VALOR do texto: "uber 18,90" vira "uber". Sem isso a lista
+    // mostra o número duas vezes e fica feio.
+    t = t.replace(/\d+(?:[.,]\d+)*/g, ' ')
+    t = t.replace(/\s+/g, ' ').trim()
     return (t === '' ? 'Lançamento via WhatsApp' : t).slice(0, 140)
   }
   var textoDe = function (msg) {
@@ -540,17 +544,49 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
   }
 
   // ---- RESPONDEU A PERGUNTA: rascunho só esperando categoria ---------------
-  if (pendente && !ehOk) {
+  // Se há rascunho aberto sem categoria, TODA resposta reaproveita o rascunho.
+  // Se o texto casar com uma categoria, usa; se não casar, avisa e pede de novo.
+  // Sem isto, responder "Mercado" caía no parser de valor e virava "não entendi".
+  if (pendente) {
     var drP = lerRascunho(pendente)
     if (drP && !drP.cg && txtLimpo !== '') {
       var catResp = categoriaDe(uid, txtLimpo, drP.t)
-      if (catResp) {
-        drP.cg = catResp
-        drP.cgn = txtLimpo.slice(0, 40)
-        gravarRascunho(drP, 'aguardando_ok', pendente)
-        if (numeroReal) responder(instancia, tele, textoRascunho(drP, true))
-        return e.json(200, { ok: true, etapa: 'aguardando_ok' })
+      if (!catResp) {
+        var listaCat = ''
+        try {
+          var cs2 = $app.findRecordsByFilter(
+            'categorias_user',
+            'user_id = "' + aspas(uid) + '" && tipo = "' + aspas(drP.t) + '"',
+            'ordem',
+            6,
+            0,
+          )
+          var nn = []
+          for (var ic2 = 0; ic2 < cs2.length; ic2++) nn.push(cs2[ic2].getString('nome'))
+          listaCat = nn.join(', ')
+        } catch (_) {}
+        if (numeroReal) {
+          responder(
+            instancia,
+            tele,
+            '🤔 Não achei a categoria *' +
+              txtLimpo.slice(0, 30) +
+              '* para esta despesa.\n\nExemplos: _' +
+              (listaCat || 'Mercado, Lazer, Saúde') +
+              '_\nOu mande *cancela* para descartar.',
+          )
+        }
+        return e.json(200, { ok: true, etapa: 'rascunho', ignorado: 'categoria_invalida' })
       }
+      drP.cg = catResp
+      try {
+        drP.cgn = String($app.findRecordById('categorias_user', catResp).getString('nome'))
+      } catch (_) {
+        drP.cgn = txtLimpo.slice(0, 40)
+      }
+      gravarRascunho(drP, 'aguardando_ok', pendente)
+      if (numeroReal) responder(instancia, tele, textoRascunho(drP, true))
+      return e.json(200, { ok: true, etapa: 'aguardando_ok' })
     }
   }
 
