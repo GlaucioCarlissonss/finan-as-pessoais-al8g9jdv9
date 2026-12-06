@@ -83,6 +83,11 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
     var re = /\d+(?:[.,]\d+)*/g
     var m
     while ((m = re.exec(t)) !== null) {
+      // Número colado a letra não é valor: "PROVA-E2E-1796" tem um '2' no meio
+      // da palavra e isso virava "dois valores" (achado na prova de 06/12).
+      var antes = m.index > 0 ? t.charAt(m.index - 1) : ' '
+      var depois = m.index + m[0].length < t.length ? t.charAt(m.index + m[0].length) : ' '
+      if (/[A-Za-zÀ-ÿ]/.test(antes) || /[A-Za-zÀ-ÿ]/.test(depois)) continue
       var n = numero(m[0])
       if (n !== null) achados.push(n)
     }
@@ -374,6 +379,16 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
     registrar(uid, instancia, tele, texto, idMsg, 'nao_entendido', 'sem valor identificado')
     responder(instancia, tele, '⚠️ Não entendi o valor. Mande assim: padaria 32,50')
     return e.json(200, { ok: true, ignorado: 'sem_valor' })
+  }
+  // "comprei 2 cafés 10,50": o inteiro solto é quantidade, e o valor é o que
+  // tem centavos. Só vale quando EXATAMENTE um tem centavos — dois valores
+  // com centavos continuam ambíguos, e aí se pergunta.
+  if (unicos.length > 1) {
+    var comCentavos = []
+    for (var ic = 0; ic < unicos.length; ic++) {
+      if (Math.round(unicos[ic] * 100) % 100 !== 0) comCentavos.push(unicos[ic])
+    }
+    if (comCentavos.length === 1) unicos = comCentavos
   }
   if (unicos.length > 1) {
     registrar(
