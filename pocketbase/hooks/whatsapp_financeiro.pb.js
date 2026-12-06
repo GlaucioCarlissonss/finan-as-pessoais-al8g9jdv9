@@ -97,17 +97,29 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
   // "PIX recebido", "vale", "auxílio", "entrou", "recebi" — sem isto o
   // lançamento de receita virava despesa e não havia como corrigir conversando.
   var ehReceita = function (texto) {
-    return /\b(recebi|recebido|receita|entrou|caiu|sal[aá]rio|pagaram|depositaram|reembolso|estorno|vendi|venda|inss|aposentadoria|benef[ií]cio|aux[ií]lio|13[ºo°]|d[eé]cimo|pix recebido|transferência recebida|vale|rendimento|juros|dividendo|lucro|reembolsaram)\b/i.test(
+    return /\b(recebi|recebido|receita|entrou|caiu|sal[aá]rio|pagaram|depositaram|reembolso|estorno|vendi|venda|inss|aposentadoria|benef[ií]cio|aux[ií]lio|13[ºo°]|d[eé]cimo|pix recebido|transferência recebida|vale|rendimento|juros recebidos|juros de rendimento|dividendo|lucro|reembolsaram)\b/i.test(
       String(texto),
     )
   }
   // "receita e não despesa", "era receita", "troca para receita" — correção
   // explícita do tipo, que antes caía na busca de categoria.
+  // Sentido da correção. "receita e não despesa" cita AS DUAS palavras: antes
+  // era lido como despesa (= nenhuma mudança), caía na busca de categoria e o
+  // rascunho era APAGADO. Quem decide é o que vem depois do "não".
   var ehCorrecaoReceita = function (texto) {
-    return /\b(receita|entrada)\b/i.test(String(texto))
+    var t = String(texto)
+    if (/\bn[ãa]o\s+(é\s+|e\s+)?(despesa|sa[ií]da|gasto)\b/i.test(t)) return true
+    if (/\bn[ãa]o\s+(é\s+|e\s+)?(receita|entrada)\b/i.test(t)) return false
+    return /\b(receita|entrada)\b/i.test(t)
   }
   var ehCorrecaoDespesa = function (texto) {
-    return /\b(despesa|sa[ií]da|gasto)\b/i.test(String(texto))
+    var t = String(texto)
+    if (/\bn[ãa]o\s+(é\s+|e\s+)?(receita|entrada)\b/i.test(t)) return true
+    if (/\bn[ãa]o\s+(é\s+|e\s+)?(despesa|sa[ií]da|gasto)\b/i.test(t)) return false
+    return /\b(despesa|sa[ií]da|gasto)\b/i.test(t)
+  }
+  var ehPedidoDeCorrecao = function (texto) {
+    return /\b(receita|entrada|despesa|sa[ií]da|gasto)\b/i.test(String(texto))
   }
   var descricao = function (texto) {
     var t = String(texto).replace(/R\$/gi, ' ').replace(/reais/gi, ' ')
@@ -611,6 +623,30 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
     }
   }
 
+  // ---- FALOU DO TIPO SEM MUDAR NADA: responde e SEGURA o rascunho ----------
+  // "é receita" num rascunho que já é receita não pode cair na busca de
+  // categoria: ali o rascunho era apagado e o dono perdia o lançamento.
+  if (pendente && ehPedidoDeCorrecao(txtLimpo) && valores(txtLimpo).length === 0) {
+    var drC = lerRascunho(pendente)
+    if (drC) {
+      if (numeroReal) {
+        responder(
+          instancia,
+          tele,
+          '👌 O rascunho segue como *' +
+            (drC.t === 'receita' ? 'Receita' : 'Despesa') +
+            '* de ' +
+            brl(drC.v) +
+            '.\n\n' +
+            (drC.cg
+              ? 'Responda *ok* para registrar ou *cancela* para descartar.'
+              : '❓ Falta a categoria. Responda com uma, ex.: _Mercado_'),
+        )
+      }
+      return e.json(200, { ok: true, etapa: 'sem_mudanca', tipo: drC.t })
+    }
+  }
+
   // ---- RESPONDEU A PERGUNTA: só sugere categoria se CASAR; senão recalcula ---
   // Antes, qualquer texto virava tentativa de categoria: quem respondesse uma
   // receita nova ouvisse "não achei a categoria". Agora, se não casar com
@@ -630,10 +666,14 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
         if (numeroReal) responder(instancia, tele, textoRascunho(drP, true))
         return e.json(200, { ok: true, etapa: 'aguardando_ok' })
       }
-      // Não casou: descarta o rascunho antigo e segue como lançamento novo.
+      // Não casou com categoria: descarta o rascunho antigo e segue como
+      // lançamento novo. `pendente = null` é obrigatório: sem ele o rascunho
+      // novo era salvo no MESMO registro já excluído e desaparecia (medido:
+      // a base terminava sem rascunho nenhum).
       try {
         $app.delete(pendente)
       } catch (_) {}
+      pendente = null
     }
   }
 

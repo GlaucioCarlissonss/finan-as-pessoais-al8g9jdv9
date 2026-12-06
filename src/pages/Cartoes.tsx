@@ -42,6 +42,18 @@ import { cn } from '@/lib/utils'
 
 type Props = { dados: DadosApp; mes: string; onMes: (m: string) => void }
 
+/* Dia 0 significa "não informado" no banco — não "fecha no dia zero".
+   Antes a tela imprimia literalmente "fecha dia 0 · vence dia 0". */
+function diasDoCartao(c: { dia_fechamento?: number; dia_vencimento?: number }): string {
+  const f = Number(c.dia_fechamento || 0)
+  const v = Number(c.dia_vencimento || 0)
+  const partes: string[] = []
+  if (f >= 1) partes.push(`fecha dia ${f}`)
+  if (v >= 1) partes.push(`vence dia ${v}`)
+  if (partes.length === 0) return 'fechamento e vencimento não informados'
+  return partes.join(' · ')
+}
+
 const VAZIO = {
   nome: '',
   limite_total: '',
@@ -193,9 +205,7 @@ export default function Cartoes({ dados, mes, onMes }: Props) {
             />
             <p className="mt-1 text-xs opacity-90">Utilizado: {moeda(utilizado)}</p>
           </div>
-          <p className="mt-3 text-xs opacity-80">
-            Fecha dia {detalhe.dia_fechamento} · vence dia {detalhe.dia_vencimento}
-          </p>
+          <p className="mt-3 text-xs opacity-80">{diasDoCartao(detalhe)}</p>
         </div>
 
         <div className="flex items-center justify-between gap-2">
@@ -492,8 +502,7 @@ export default function Cartoes({ dados, mes, onMes }: Props) {
                   aria-label={`Limite utilizado: ${moeda(utilizado)} de ${moeda(c.limite_total)}`}
                 />
                 <p className="relative mt-1 text-xs opacity-90">
-                  Utilizado: {moeda(utilizado)} · fecha dia {c.dia_fechamento} · vence dia{' '}
-                  {c.dia_vencimento}
+                  Utilizado: {moeda(utilizado)} · {diasDoCartao(c)}
                 </p>
                 <div className="relative mt-2 flex gap-1">
                   <Button
