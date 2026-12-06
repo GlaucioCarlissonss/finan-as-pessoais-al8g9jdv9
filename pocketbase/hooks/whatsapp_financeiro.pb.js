@@ -845,6 +845,9 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
       return e.json(200, { ok: true, ignorado: 'audio_sem_transcricao' })
     }
     texto = transcrito
+    // txtLimpo foi calculado ANTES da transcrição; sem atualizar, o portão de
+    // gatilho lia "[áudio: sem transcrição]" e barrava o áudio já transcrito.
+    txtLimpo = String(texto).trim()
   }
 
   // GATILHO (ordem do dono, 06/12): só age quando a mensagem COMEÇA com um
