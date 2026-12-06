@@ -169,7 +169,7 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
   // vem em base64 pela Evolution e vai para a ponte, que repassa ao Whisper.
   // Medido 06/12: áudio real de 10s transcrito com sucesso.
   // Falha aqui NUNCA derruba o lançamento: devolve '' e o fluxo segue.
-  var transcrever = function (idMsg, instancia) {
+  var transcrever = function (idMsg, instancia, jidAudio) {
     var urlEv = env('EVOLUTION_API_URL').replace(/\/+$/, '')
     var keyEv = env('EVOLUTION_API_KEY')
     var ponte = env('WHISPER_PONTE_URL')
@@ -183,7 +183,10 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
         url: urlEv + '/chat/getBase64FromMediaMessage/' + instancia,
         method: 'POST',
         headers: { 'Content-Type': 'application/json', apikey: keyEv },
-        body: JSON.stringify({ message: { key: { id: idMsg } }, convertToMp4: false }),
+        body: JSON.stringify({
+          message: { key: { id: idMsg, remoteJid: jidAudio } },
+          convertToMp4: false,
+        }),
         timeout: 60,
       })
       if (r1.statusCode >= 400) {
@@ -830,7 +833,7 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
   // nunca "não entendi o valor" para um áudio.
   var ehAudio = msgCarregado && msgCarregado.audioMessage
   if (ehAudio) {
-    var transcrito = transcrever(idMsg, instancia)
+    var transcrito = transcrever(idMsg, instancia, String(k.remoteJid || ''))
     if (!transcrito) {
       if (numeroReal) {
         responder(
