@@ -483,6 +483,19 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
   if (pendente && ehOk) {
     var drOk = lerRascunho(pendente)
     if (drOk) {
+      // Sem categoria? Usa "Outros" do tipo certo. Antes o rascunho sem
+      // categoria ficava preso: o dono respondia ok e nada acontecia.
+      if (!drOk.cg) {
+        var catFallback = categoriaDe(uid, 'outros', drOk.t)
+        if (catFallback) {
+          drOk.cg = catFallback
+          try {
+            drOk.cgn = String($app.findRecordById('categorias_user', catFallback).getString('nome'))
+          } catch (_) {
+            drOk.cgn = 'Outros'
+          }
+        }
+      }
       var regOk = new Record($app.findCollectionByNameOrId('lancamentos_user'))
       regOk.set('user_id', uid)
       regOk.set('data', drOk.d)
@@ -622,6 +635,28 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
         $app.delete(pendente)
       } catch (_) {}
     }
+  }
+
+  // ---- ÁUDIO: não transcrevo ainda — dizer isso, em vez de "não entendi" ----
+  // Antes, áudio caía em "sem_valor" e o dono ouvia "não entendi o valor",
+  // sem saber que o problema é o formato.
+  if (String(texto).indexOf('[áudio') === 0) {
+    var drA = pendente ? lerRascunho(pendente) : null
+    if (numeroReal) {
+      responder(
+        instancia,
+        tele,
+        '🎤 *Ainda não consigo ouvir áudio.*\n\n' +
+          (drA
+            ? 'Ainda estou com um rascunho aberto:\n💸 ' + brl(drA.v) + ' · ' + drA.ds + '\n\n'
+            : '') +
+          'Me mande por escrito, assim:\n\n' +
+          '• _INSS 1570_\n' +
+          '• _padaria 32,50_\n' +
+          '• _uber 18,90 hoje_',
+      )
+    }
+    return e.json(200, { ok: true, ignorado: 'audio_sem_transcricao' })
   }
 
   var vals = valores(texto)
