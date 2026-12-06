@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-06T03:18:53.302Z",
+  "generatedAt": "2026-12-06T03:19:49.968Z",
   "collections": [
     {
       "name": "users",
@@ -1240,7 +1240,9 @@
           "system": false,
           "selectValues": [
             "recebido",
-            "nao_entendido"
+            "nao_entendido",
+            "rascunho",
+            "aguardando_ok"
           ]
         },
         {
