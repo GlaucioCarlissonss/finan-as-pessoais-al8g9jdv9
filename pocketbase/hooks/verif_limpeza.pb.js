@@ -1,4 +1,7 @@
 /// Contagem de verificação (temporária, read-only) — protegida pelo apikey.
+/// Mostra de QUEM é cada lançamento vindo do WhatsApp: user_id e e-mail.
+/// Se o e-mail não for o da conta que o dono usa para entrar, o lançamento
+/// existe mas não aparece para ele — é essa a suspeita a testar.
 routerAdd('GET', '/backend/v1/whatsapp/contagem-limpeza', (e) => {
   var chave = ''
   try {
@@ -15,53 +18,51 @@ routerAdd('GET', '/backend/v1/whatsapp/contagem-limpeza', (e) => {
   if (!chave || recebida !== chave) {
     return e.json(401, { ok: false, erro: 'nao autorizado' })
   }
-  var contar = function (filtro) {
+  var emailDe = function (uid) {
     try {
-      return $app.findRecordsByFilter('lancamentos_user', filtro, '', 5000, 0).length
+      return String($app.findRecordById('users', uid).getString('email'))
     } catch (_) {
-      return -1
+      return '(nao achou)'
     }
   }
-  // Procura pelo lançamento do dono das 23:37 (Padaria 10,00).
-  var padaria = []
+  var whats = []
   try {
-    var ps = $app.findRecordsByFilter(
-      'lancamentos_user',
-      'chave_externa = "wa:3A51EE29015E1DCDEA89" || descricao ~ "Padaria 10"',
-      '-created',
-      10,
-      0,
-    )
-    for (var i = 0; i < ps.length; i++) {
-      padaria.push({
-        id: ps[i].id,
-        chave: ps[i].getString('chave_externa'),
-        desc: ps[i].getString('descricao'),
-        valor: ps[i].getFloat('valor'),
-        fonte: ps[i].getString('fonte'),
-        created: ps[i].getString('created'),
+    var ws = $app.findRecordsByFilter('lancamentos_user', 'fonte = "whatsapp"', '-created', 20, 0)
+    for (var i = 0; i < ws.length; i++) {
+      var uid = ws[i].getString('user_id')
+      whats.push({
+        id: ws[i].id,
+        chave: ws[i].getString('chave_externa'),
+        desc: ws[i].getString('descricao'),
+        valor: ws[i].getFloat('valor'),
+        data: ws[i].getString('data'),
+        created: ws[i].getString('created'),
+        user_id: uid,
+        email: emailDe(uid),
+        conta_id: ws[i].getString('conta_id'),
+        categoria_id: ws[i].getString('categoria_id'),
       })
     }
-  } catch (_) {}
-  // Últimos de hoje, para eu ver até onde chegou.
-  var recentes = []
+  } catch (err) {
+    console.log('[contagem] ' + err)
+  }
+  // Quantos lançamentos cada conta tem — para achar a conta real do dono.
+  var contas = []
   try {
-    var ult = $app.findRecordsByFilter('lancamentos_user', '', '-created', 8, 0)
-    for (var u = 0; u < ult.length; u++) {
-      recentes.push({
-        chave: ult[u].getString('chave_externa'),
-        desc: ult[u].getString('descricao'),
-        valor: ult[u].getFloat('valor'),
-        fonte: ult[u].getString('fonte'),
-        created: ult[u].getString('created'),
-      })
+    var us = $app.findRecordsByFilter('users', '', 'created', 50, 0)
+    for (var u = 0; u < us.length; u++) {
+      var q = 0
+      try {
+        q = $app.findRecordsByFilter(
+          'lancamentos_user',
+          'user_id = "' + us[u].id + '"',
+          '',
+          5000,
+          0,
+        ).length
+      } catch (_) {}
+      contas.push({ email: us[u].getString('email'), user_id: us[u].id, lancamentos: q })
     }
   } catch (_) {}
-  return e.json(200, {
-    ok: true,
-    total_lancamentos: contar(''),
-    fonte_whatsapp: contar('fonte = "whatsapp"'),
-    padaria: padaria,
-    recentes: recentes,
-  })
+  return e.json(200, { ok: true, whatsapp: whats, contas: contas })
 })
