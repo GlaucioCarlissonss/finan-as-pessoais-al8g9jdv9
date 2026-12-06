@@ -826,6 +826,19 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
     texto = transcrito
   }
 
+  // GATILHO (ordem do dono, 06/12): só age quando a mensagem COMEÇA com um
+  // verbo de registro. "registre 105 do botijão" entra; "bom dia" e conversa
+  // solta no chat consigo mesmo NÃO entram e não recebem resposta.
+  // Resposta a rascunho aberto (ok/cancela/categoria) continua valendo,
+  // porque aí ele já está dentro do fluxo.
+  var ehComando =
+    /^\s*(registre|registra|registrar|lan[cç]a|lan[cç]ar|lance|lan[cç]ou|anota|anote|anotar|gastei|gastou|paguei|pagou|comprei|comprou|recebi|recebeu|entrou|caiu|coloque|bota|adiciona)\b/i.test(
+      txtLimpo,
+    )
+  if (!pendente && !ehComando) {
+    return e.json(200, { ok: true, ignorado: 'sem_gatilho', texto: txtLimpo.slice(0, 40) })
+  }
+
   var vals = valores(texto)
   var unicos = []
   for (var i = 0; i < vals.length; i++) {
