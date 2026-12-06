@@ -314,6 +314,33 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
   var uid = dono.id
 
   var deCasa = k.fromMe === true
+  // REGRA CENTRAL: este é o WhatsApp PESSOAL do dono. O bot só age em DOIS casos:
+  //   1. mensagem que ele manda para SI MESMO (@lid que aponta para o próprio
+  //      número da instância) -> é a "nota para mim mesmo", o fluxo aprovado;
+  //   2. mensagem de um número autorizado no secret WHATSAPP_TELEFONES_PERMITIDOS.
+  // Qualquer outra coisa (ele conversando com alguém, ou alguém escrevendo para
+  // ele) é IGNORADA EM SILÊNCIO — nunca vira lançamento e nunca recebe resposta.
+  // Sem esta trava, mandar "Bom dia, consegue mandar fotos e vídeos?" para uma
+  // pessoa virava rascunho de lançamento e a pessoa recebia o texto do robô.
+  var numeroDaInstancia = ''
+  try {
+    var stInst = $http.send({
+      url:
+        ($os.getenv('EVOLUTION_API_URL') || '').replace(/\/+$/, '') +
+        '/instance/connectionState/' +
+        instancia,
+      method: 'GET',
+      headers: { apikey: $os.getenv('EVOLUTION_API_KEY') || '' },
+      timeout: 10,
+    })
+    var donoJid = String(
+      ((stInst.json || {}).instance || {}).ownerJid || (stInst.json || {}).ownerJid || '',
+    )
+    numeroDaInstancia = donoJid.split('@')[0]
+  } catch (_) {}
+  var altLigado = String(k.remoteJidAlt || '').split('@')[0]
+  var deCasa = k.fromMe === true && (altLigado !== '' ? altLigado === numeroDaInstancia : false)
+
   if (!deCasa) {
     var listaPermitidos = env('WHATSAPP_TELEFONES_PERMITIDOS')
     var telefoneLigado = String(remetenteEfetivo).split('@')[0]
@@ -324,44 +351,17 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
       if (digitos !== '' && digitos === telefoneLigado) liberado = true
     }
     if (!liberado) {
-      // Não vira lançamento. O aviso sai UMA vez por número por dia: sem essa
-      // trava, um auto-respondedor do outro lado responde à nossa mensagem e
-      // vira pingue-pongue (foi assim que a auto-resposta de uma igreja criou
-      // despesa de R$ 1,00 na conta do dono, em 06/12). A marca do dia vive em
-      // entradas_whatsapp, cujo evolution_id é único.
-      var hoje = new Date()
-      var diaUTC =
-        hoje.getUTCFullYear() + '-' + pad2(hoje.getUTCMonth() + 1) + '-' + pad2(hoje.getUTCDate())
-      var marcador = 'nao_autorizado:' + telefoneLigado + ':' + diaUTC
-      var jaAvisado = $app.findRecordsByFilter(
-        'entradas_whatsapp',
-        'evolution_id = "' + aspas(marcador) + '"',
-        '',
-        1,
-        0,
-      )
-      if (jaAvisado.length === 0) {
-        registrar(
-          uid,
-          instancia,
-          telefoneLigado,
-          textoDe(dados.data && dados.data.message),
-          marcador,
-          'nao_entendido',
-          'numero nao autorizado',
-        )
-        responder(
-          instancia,
-          telefoneLigado,
-          '⚠️ Este número não está autorizado a lançar aqui. Peça ao titular para incluir o seu número na lista de permitidos.',
-        )
-      }
-      console.error('[whatsapp-fin] numero nao autorizado: ' + telefoneLigado)
+      // NUNCA responder a terceiro. Este número é o WhatsApp pessoal do dono:
+      // responder a quem escreve é vazar que existe um robô lendo a conversa
+      // dele e já gerou constrangimento real (pessoa 558386152104 recebeu
+      // "Este número não está autorizado" em 06/12 10:25, e "Bom dia, consegue
+      // mandar fotos e vídeos?" 11:02). Silêncio total: só registra no log.
+      console.error('[whatsapp-fin] numero nao autorizado (sem resposta): ' + telefoneLigado)
       return e.json(200, {
         ok: true,
         ignorado: 'numero nao autorizado',
         telefone: telefoneLigado,
-        avisado: jaAvisado.length === 0 ? 'sim' : 'ja_avisado_hoje',
+        avisado: 'silencio',
       })
     }
   }
