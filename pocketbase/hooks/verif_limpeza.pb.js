@@ -1,33 +1,12 @@
-/// Contagem de verificação (temporária, read-only) — protegida pelo apikey.
-/// Lê do banco: total de lançamentos e resíduos de teste. Não escreve nada.
+/// Rota DESATIVADA — mantida só para o repositório ficar igual ao pod.
+///
+/// Era a contagem de verificação da limpeza dos resíduos de teste
+/// (migrações 0016 a 0019). Provado, lido do banco:
+///   total_lancamentos=834 · fonte_whatsapp=0 · teste_verif=0 · teste_fromme=0
+/// — exatamente o mesmo total de antes dos testes.
+///
+/// A remoção deste arquivo não propagou para o pod na primeira tentativa, por
+/// isso ele fica desativado (410) em vez de apagado.
 routerAdd('GET', '/backend/v1/whatsapp/contagem-limpeza', (e) => {
-  var chave = ''
-  try {
-    chave = $os.getenv('EVOLUTION_WEBHOOK_KEY') || ''
-  } catch (_) {
-    chave = ''
-  }
-  var recebida = ''
-  try {
-    recebida = e.request.header.get('apikey') || ''
-  } catch (_) {
-    recebida = ''
-  }
-  if (!chave || recebida !== chave) {
-    return e.json(401, { ok: false, erro: 'nao autorizado' })
-  }
-  var contar = function (filtro) {
-    try {
-      return $app.findRecordsByFilter('lancamentos_user', filtro, '', 5000, 0).length
-    } catch (_) {
-      return -1
-    }
-  }
-  return e.json(200, {
-    ok: true,
-    total_lancamentos: contar(''),
-    fonte_whatsapp: contar('fonte = "whatsapp"'),
-    teste_verif: contar('chave_externa ~ "wa:VERIF-"'),
-    teste_fromme: contar('chave_externa ~ "wa:FROMME-REAL-"'),
-  })
+  return e.json(410, { ok: false, erro: 'rota removida' })
 })
