@@ -1,8 +1,9 @@
-/// Contagem de verificação da limpeza (temporária, read-only).
+/// Contagem + amostra dos lançamentos vindos do WhatsApp (temporária, read-only).
 ///
-/// Criada só para PROVAR, com número lido do banco, que os lançamentos de teste
-/// 'wa:VERIF-' foram apagados e que o dado real do dono continua lá. Protegida
-/// pelo mesmo apikey do webhook. Remover junto com a limpeza.
+/// Existe para PROVAR, com número lido do banco, que (a) os lançamentos de teste
+/// 'wa:VERIF-' foram apagados e (b) os lançamentos com fonte="whatsapp" que
+/// sobraram são dado real do dono, não resíduo de teste.
+/// Protegida pelo mesmo apikey do webhook. Remover junto com a limpeza.
 routerAdd('GET', '/backend/v1/whatsapp/contagem-limpeza', (e) => {
   var chave = ''
   try {
@@ -37,7 +38,6 @@ routerAdd('GET', '/backend/v1/whatsapp/contagem-limpeza', (e) => {
     ).length
   } catch (_) {}
 
-  // Amostra dos registros de teste que ainda existirem (deve vir vazio).
   var sobras = []
   try {
     var ts = $app.findRecordsByFilter(
@@ -56,6 +56,24 @@ routerAdd('GET', '/backend/v1/whatsapp/contagem-limpeza', (e) => {
     }
   } catch (_) {}
 
+  // Os registros com fonte="whatsapp": quero ver origem e texto para saber se
+  // são reais ou resíduo meu.
+  var whats = []
+  try {
+    var ws = $app.findRecordsByFilter('lancamentos_user', 'fonte = "whatsapp"', '-created', 20, 0)
+    for (var j = 0; j < ws.length; j++) {
+      whats.push({
+        id: ws[j].id,
+        chave: ws[j].getString('chave_externa'),
+        valor: ws[j].getFloat('valor'),
+        tipo: ws[j].getString('tipo'),
+        descricao: ws[j].getString('descricao'),
+        obs: ws[j].getString('observacao'),
+        created: ws[j].getString('created'),
+      })
+    }
+  } catch (_) {}
+
   return e.json(200, {
     ok: true,
     total_lancamentos: contar(''),
@@ -63,5 +81,6 @@ routerAdd('GET', '/backend/v1/whatsapp/contagem-limpeza', (e) => {
     entradas_teste_sobrando: entradasVerif,
     fonte_whatsapp: contar('fonte = "whatsapp"'),
     sobras: sobras,
+    whatsapp: whats,
   })
 })
