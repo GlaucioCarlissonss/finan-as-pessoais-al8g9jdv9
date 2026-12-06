@@ -189,8 +189,32 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
   if (!remetente || remetente.indexOf('@g.us') > 0 || remetente.indexOf('@status') === 0) {
     return e.json(200, { ok: true, ignorado: 'grupo ou status' })
   }
-  if (k.fromMe === true) {
-    return e.json(200, { ok: true, ignorado: 'mensagem enviada por nós' })
+  // O titular falando consigo mesmo: fromMe=true é a forma principal de uso
+  // (o dono manda "padaria 32,50" do próprio celular). Antes isso era
+  // descartado e o desenho aprovado em 05/12 não funcionava.
+  // Terceiro só entra se o telefone estiver na whitelist da instância.
+  var deCasa = k.fromMe === true
+  if (!deCasa) {
+    var listaPermitidos = ''
+    try {
+      listaPermitidos = $os.getenv('WHATSAPP_TELEFONES_PERMITIDOS') || ''
+    } catch (_) {
+      listaPermitidos = ''
+    }
+    var telefoneLigado = String(remetente).split('@')[0]
+    var liberado = false
+    var itensLista = listaPermitidos.split(',')
+    for (var il = 0; il < itensLista.length; il++) {
+      var digitos = String(itensLista[il]).replace(/[^0-9]/g, '')
+      if (digitos !== '' && digitos === telefoneLigado) liberado = true
+    }
+    if (!liberado) {
+      return e.json(200, {
+        ok: true,
+        ignorado: 'numero nao autorizado',
+        telefone: telefoneLigado,
+      })
+    }
   }
   var idMsg = String(k.id || '').replace(/[^A-Za-z0-9_.:\-]/g, '')
   if (!idMsg) {
