@@ -1,8 +1,17 @@
-/// Exportação READ-ONLY para backup antes da limpeza (protegida pelo apikey).
+/// Operações do financeiro: EXPORTAR e IMPORTAR lançamentos.
 ///
-/// Devolve os lançamentos de TODAS as contas, paginados, com todos os campos.
-/// Não escreve nada. Também lista contas, categorias e cartões para montar o
-/// modelo de importação com os nomes reais.
+/// GET  /backend/v1/whatsapp/exportar?pagina=N   (apikey) — backup read-only
+/// POST /backend/v1/whatsapp/importar            (apikey) — importa linhas
+///
+/// A importação tem dois modos:
+///   {"simular": true,  "linhas": [...]}  -> só valida e devolve o que faria
+///   {"simular": false, "linhas": [...]}  -> grava as linhas válidas
+/// Sem "simular", o padrão é SIMULAR (nada é gravado). Nunca grava sem pedido
+/// explícito — foi assim que um teste meu virou lançamento real em 05/12.
+///
+/// Cada linha traz NOMES (não ids): categoria/conta/cartão são resolvidos para
+/// o id da conta do usuário dono. Linha com erro não derruba as outras: volta
+/// na resposta com o motivo.
 routerAdd('GET', '/backend/v1/whatsapp/exportar', (e) => {
   var chave = ''
   try {
@@ -25,11 +34,6 @@ routerAdd('GET', '/backend/v1/whatsapp/exportar', (e) => {
   if (!pagina || pagina < 1) pagina = 1
   var porPagina = 200
 
-  var total = 0
-  try {
-    total = $app.findRecordsByFilter('lancamentos_user', '', '', 1, 0).length
-  } catch (_) {}
-  // Contagem real sem trazer registros: usa a lista completa.
   var todos = []
   try {
     todos = $app.findRecordsByFilter('lancamentos_user', '', 'created', 100000, 0)
@@ -37,13 +41,10 @@ routerAdd('GET', '/backend/v1/whatsapp/exportar', (e) => {
     return e.json(500, { ok: false, erro: 'leitura: ' + String(err) })
   }
 
-  // Mapa de e-mails para eu saber de quem é cada linha.
   var emails = {}
   try {
     var us = $app.findRecordsByFilter('users', '', 'created', 100, 0)
-    for (var u = 0; u < us.length; u++) {
-      emails[us[u].id] = us[u].getString('email')
-    }
+    for (var u = 0; u < us.length; u++) emails[us[u].id] = us[u].getString('email')
   } catch (_) {}
 
   var ini = (pagina - 1) * porPagina
@@ -73,7 +74,6 @@ routerAdd('GET', '/backend/v1/whatsapp/exportar', (e) => {
     })
   }
 
-  // A primeira página leva os catálogos, para não repetir em cada chamada.
   var extra = {}
   if (pagina === 1) {
     var contas = []
@@ -121,5 +121,239 @@ routerAdd('GET', '/backend/v1/whatsapp/exportar', (e) => {
     porPagina: porPagina,
     itens: itens,
     catalogo: extra,
+  })
+})
+
+routerAdd('POST', '/backend/v1/whatsapp/importar', (e) => {
+  var env = function (n) {
+    try {
+      return $os.getenv(n) || ''
+    } catch (_) {
+      return ''
+    }
+  }
+  var chave = env('EVOLUTION_WEBHOOK_KEY')
+  var recebida = ''
+  try {
+    recebida = e.request.header.get('apikey') || ''
+  } catch (_) {
+    recebida = ''
+  }
+  if (!chave || recebida !== chave) {
+    return e.json(401, { ok: false, erro: 'nao autorizado' })
+  }
+
+  var corpo = {}
+  try {
+    var info = e.requestInfo()
+    corpo = (info && info.body) || {}
+  } catch (_) {
+    corpo = {}
+  }
+  // Dono: o mapa da instância, ou o e-mail informado no corpo.
+  var emailDono = String(corpo.email || '')
+  if (!emailDono) {
+    try {
+      var mapa = JSON.parse(env('WHATSAPP_FIN_USUARIOS') || '{}')
+      emailDono = mapa['grupo-bhc'] || ''
+    } catch (_) {
+      emailDono = ''
+    }
+  }
+  var dono = null
+  try {
+    dono = $app.findAuthRecordByEmail('users', emailDono)
+  } catch (_) {
+    dono = null
+  }
+  if (!dono) {
+    return e.json(400, { ok: false, erro: 'conta não encontrada: ' + emailDono })
+  }
+  var uid = dono.id
+
+  var linhas = corpo.linhas || []
+  if (!linhas.length) {
+    return e.json(400, { ok: false, erro: 'nenhuma linha recebida' })
+  }
+  var simular = corpo.simular !== false // padrão: SIMULAR
+
+  // Índices por nome (minúsculo) dentro da conta do dono.
+  var porNome = function (col, filtroExtra) {
+    var m = {}
+    try {
+      var rs = $app.findRecordsByFilter(
+        col,
+        'user_id = "' + uid + '"' + (filtroExtra || ''),
+        '',
+        1000,
+        0,
+      )
+      for (var i = 0; i < rs.length; i++) {
+        m[String(rs[i].getString('nome')).trim().toLowerCase()] = rs[i].id
+      }
+    } catch (_) {}
+    return m
+  }
+  var idCatDespesa = porNome('categorias_user', ' && tipo = "despesa"')
+  var idCatReceita = porNome('categorias_user', ' && tipo = "receita"')
+  var idContas = porNome('contas')
+  var idCartoes = porNome('cartoes')
+
+  var contaPadrao = ''
+  try {
+    var cs = $app.findRecordsByFilter('contas', 'user_id = "' + uid + '"', 'created', 1, 0)
+    if (cs.length > 0) contaPadrao = cs[0].id
+  } catch (_) {}
+
+  var num = function (bruto) {
+    var s = String(bruto == null ? '' : bruto).trim()
+    if (s === '') return null
+    s = s.replace(/R\$\s*/gi, '').replace(/\s/g, '')
+    if (s.indexOf(',') >= 0) s = s.replace(/\./g, '').replace(',', '.')
+    var n = parseFloat(s)
+    if (isNaN(n) || n <= 0) return null
+    return Math.round(n * 100) / 100
+  }
+  var dataIso = function (bruto) {
+    var s = String(bruto == null ? '' : bruto).trim()
+    if (s === '') return null
+    var m = s.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})$/)
+    if (m) {
+      var d = parseInt(m[1], 10),
+        mo = parseInt(m[2], 10),
+        a = parseInt(m[3], 10)
+      if (a < 100) a = 2000 + a
+      if (d < 1 || d > 31 || mo < 1 || mo > 12) return null
+      var ultimo = new Date(Date.UTC(a, mo, 0)).getUTCDate()
+      if (d > ultimo) return null
+      var p2 = function (n) {
+        return (n < 10 ? '0' : '') + n
+      }
+      return a + '-' + p2(mo) + '-' + p2(d) + ' 12:00:00.000Z'
+    }
+    // já em ISO (yyyy-mm-dd)
+    var iso = s.match(/^(\d{4})-(\d{2})-(\d{2})/)
+    if (iso) return iso[1] + '-' + iso[2] + '-' + iso[3] + ' 12:00:00.000Z'
+    return null
+  }
+
+  var validas = []
+  var erros = []
+  for (var i = 0; i < linhas.length; i++) {
+    var L = linhas[i] || {}
+    var n = i + 1
+    var problemas = []
+
+    var dt = dataIso(L.data)
+    if (!dt) problemas.push('data inválida (use dd/mm/aaaa)')
+
+    var va = num(L.valor)
+    if (va === null) problemas.push('valor inválido')
+
+    var tp = String(L.tipo || '')
+      .trim()
+      .toLowerCase()
+    if (tp !== 'despesa' && tp !== 'receita') {
+      tp = 'despesa' // padrão silencioso? não: marca como aviso
+      if (String(L.tipo || '').trim() === '') tp = 'despesa'
+      else problemas.push('tipo deve ser despesa ou receita')
+    }
+
+    var desc = String(L.descricao || '').trim()
+    if (desc === '') problemas.push('descrição vazia')
+
+    var catId = ''
+    var nomeCat = String(L.categoria || '').trim()
+    if (nomeCat !== '') {
+      var mapa2 = tp === 'receita' ? idCatReceita : idCatDespesa
+      catId = mapa2[nomeCat.toLowerCase()] || ''
+      if (!catId) problemas.push('categoria não existe: ' + nomeCat)
+    }
+
+    var contaId = contaPadrao
+    var nomeConta = String(L.conta || '').trim()
+    if (nomeConta !== '') {
+      contaId = idContas[nomeConta.toLowerCase()] || ''
+      if (!contaId) problemas.push('conta não existe: ' + nomeConta)
+    }
+
+    var cartaoId = ''
+    var nomeCartao = String(L.cartao || '').trim()
+    if (nomeCartao !== '') {
+      cartaoId = idCartoes[nomeCartao.toLowerCase()] || ''
+      if (!cartaoId) problemas.push('cartão não existe: ' + nomeCartao)
+    }
+
+    var pagoTxt = String(L.pago == null ? '' : L.pago)
+      .trim()
+      .toLowerCase()
+    var pago = true
+    if (pagoTxt === 'nao' || pagoTxt === 'não' || pagoTxt === 'false' || pagoTxt === '0')
+      pago = false
+
+    if (problemas.length > 0) {
+      erros.push({ linha: n, problemas: problemas, descricao: desc, valor: L.valor })
+      continue
+    }
+
+    validas.push({
+      linha: n,
+      data: dt,
+      descricao: desc.slice(0, 140),
+      valor: va,
+      tipo: tp,
+      categoria_id: catId,
+      conta_id: contaId,
+      cartao_id: cartaoId,
+      pago: pago,
+      observacao: String(L.observacao || '').slice(0, 300),
+    })
+  }
+
+  if (simular) {
+    return e.json(200, {
+      ok: true,
+      simulado: true,
+      recebidas: linhas.length,
+      validas: validas.length,
+      com_erro: erros.length,
+      erros: erros,
+      amostra: validas.slice(0, 5),
+    })
+  }
+
+  var gravadas = 0
+  var falhas = []
+  var col = $app.findCollectionByNameOrId('lancamentos_user')
+  for (var v = 0; v < validas.length; v++) {
+    var V = validas[v]
+    try {
+      var reg = new Record(col)
+      reg.set('user_id', uid)
+      reg.set('data', V.data)
+      reg.set('descricao', V.descricao)
+      reg.set('valor', V.valor)
+      reg.set('tipo', V.tipo)
+      reg.set('pago', V.pago)
+      if (V.categoria_id) reg.set('categoria_id', V.categoria_id)
+      if (V.conta_id) reg.set('conta_id', V.conta_id)
+      if (V.cartao_id) reg.set('cartao_id', V.cartao_id)
+      if (V.observacao) reg.set('observacao', V.observacao)
+      reg.set('fonte', 'importacao')
+      $app.save(reg)
+      gravadas += 1
+    } catch (err) {
+      falhas.push({ linha: V.linha, erro: String(err) })
+    }
+  }
+
+  return e.json(200, {
+    ok: true,
+    simulado: false,
+    recebidas: linhas.length,
+    gravadas: gravadas,
+    com_erro: erros.length,
+    erros: erros,
+    falhas: falhas,
   })
 })
