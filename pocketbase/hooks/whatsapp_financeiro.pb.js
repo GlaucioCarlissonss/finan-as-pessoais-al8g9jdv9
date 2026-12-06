@@ -449,7 +449,18 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
     console.error('[whatsapp-fin] dono da instancia: ' + String(err))
   }
   var altLigado = String(k.remoteJidAlt || '').split('@')[0]
-  var deCasa = k.fromMe === true && (altLigado !== '' ? altLigado === numeroDaInstancia : false)
+  var jidLigado = String(k.remoteJid || '')
+  var numLigado = jidLigado.split('@')[0]
+  var ehLid = jidLigado.indexOf('@lid') > 0
+  // Conversa consigo mesmo tem três formas na Evolution: (1) veio com
+  // remoteJidAlt, o caso normal do iPhone; (2) remoteJid é o próprio número;
+  // (3) chat "Minhas notas" chega como @lid SEM alt — foi o caso do áudio das
+  // 13:10, que a trava antiga barrava. Só o dono envia fromMe nesse formato.
+  var deCasa =
+    k.fromMe === true &&
+    ((altLigado !== '' && altLigado === numeroDaInstancia) ||
+      (numLigado !== '' && numLigado === numeroDaInstancia) ||
+      (ehLid && altLigado === ''))
 
   if (!deCasa) {
     var listaPermitidos = env('WHATSAPP_TELEFONES_PERMITIDOS')
