@@ -140,7 +140,16 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
     var alvo = String(texto).toLowerCase()
     if (alvo.indexOf('cart') < 0) return null
     try {
-      var cs = $app.findRecordsByFilter('cartoes', 'user_id = "' + aspas(uid) + '"', 'nome', 100, 0)
+      // A tela e o lançamento usam cartoes_fatura; 'cartoes' é a coleção legada
+      // e não serve como relação (erro de 06/12: "Failed to find all relation
+      // records" e o lançamento inteiro falhava).
+      var cs = $app.findRecordsByFilter(
+        'cartoes_fatura',
+        'user_id = "' + aspas(uid) + '"',
+        'nome',
+        100,
+        0,
+      )
       var melhor = null
       var melhorTam = 0
       for (var i = 0; i < cs.length; i++) {
@@ -643,18 +652,30 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
       regOk.set('observacao', ('WhatsApp ' + instancia + ': ' + texto).slice(0, 300))
       if (drOk.ct) regOk.set('conta_id', drOk.ct)
       if (drOk.cg) regOk.set('categoria_id', drOk.cg)
-      if (drOk.cr) regOk.set('cartao_id', drOk.cr)
+      // Cartão é OPCIONAL: se a relação recusar, grava sem ele em vez de perder
+      // o lançamento — dinheiro registrado vale mais que o cartão preenchido.
+      if (drOk.cr) {
+        try {
+          regOk.set('cartao_id', drOk.cr)
+        } catch (_) {}
+      }
+      var salvou = false
       try {
         $app.save(regOk)
-      } catch (err) {
-        var mErro = String(err)
-        if (mErro.indexOf('UNIQUE') >= 0 || mErro.indexOf('unique') >= 0) {
+        salvou = true
+      } catch (errCartao) {
+        console.error('[whatsapp-fin] gravar com cartao falhou: ' + String(errCartao))
+        if (drOk.cr) {
           try {
-            $app.delete(pendente)
-          } catch (_) {}
-          return e.json(200, { ok: true, duplicado: true })
+            regOk.set('cartao_id', '')
+            $app.save(regOk)
+            salvou = true
+          } catch (errSem) {
+            console.error('[whatsapp-fin] gravar sem cartao: ' + String(errSem))
+          }
         }
-        console.error('[whatsapp-fin] gravar autorizado: ' + mErro)
+      }
+      if (!salvou) {
         return e.json(500, { ok: false, erro: 'falha_gravacao' })
       }
       try {
