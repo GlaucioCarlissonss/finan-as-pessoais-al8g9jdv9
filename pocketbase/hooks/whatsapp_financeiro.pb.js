@@ -554,50 +554,73 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
     }
   }
 
-  // ---- RESPONDEU A PERGUNTA: rascunho só esperando categoria ---------------
-  // Se há rascunho aberto sem categoria, TODA resposta reaproveita o rascunho.
-  // Se o texto casar com uma categoria, usa; se não casar, avisa e pede de novo.
-  // Sem isto, responder "Mercado" caía no parser de valor e virava "não entendi".
-  if (pendente) {
-    var drP = lerRascunho(pendente)
-    if (drP && !drP.cg && txtLimpo !== '') {
-      var catResp = categoriaDe(uid, txtLimpo, drP.t)
-      if (!catResp) {
-        var listaCat = ''
-        try {
-          var cs2 = $app.findRecordsByFilter(
-            'categorias_user',
-            'user_id = "' + aspas(uid) + '" && tipo = "' + aspas(drP.t) + '"',
-            'ordem',
-            6,
-            0,
-          )
-          var nn = []
-          for (var ic2 = 0; ic2 < cs2.length; ic2++) nn.push(cs2[ic2].getString('nome'))
-          listaCat = nn.join(', ')
-        } catch (_) {}
+  // ---- CORRIGIU O TIPO: "receita e não despesa" -------------------------
+  // Antes, essa frase caía na busca de categoria e virava "não achei a
+  // categoria Receita e não despesa". Agora vira uma NOVA proposta do tipo
+  // certo, mantendo valor, descrição e data do rascunho.
+  if (pendente && (ehCorrecaoReceita(txtLimpo) || ehCorrecaoDespesa(txtLimpo))) {
+    var drT = lerRascunho(pendente)
+    if (drT) {
+      var novoTipo =
+        ehCorrecaoReceita(txtLimpo) && !ehCorrecaoDespesa(txtLimpo) ? 'receita' : 'despesa'
+      if (novoTipo !== drT.t) {
+        drT.t = novoTipo
+        // A categoria antiga era do outro tipo: refaz a busca.
+        var catNova = categoriaDe(uid, drT.ds, novoTipo)
+        drT.cg = catNova || ''
+        if (catNova) {
+          try {
+            drT.cgn = String($app.findRecordById('categorias_user', catNova).getString('nome'))
+          } catch (_) {
+            drT.cgn = ''
+          }
+        } else {
+          drT.cgn = ''
+        }
+        var completoT = drT.cg !== '' && drT.ct !== ''
+        gravarRascunho(drT, completoT ? 'aguardando_ok' : 'rascunho', pendente)
         if (numeroReal) {
           responder(
             instancia,
             tele,
-            '🤔 Não achei a categoria *' +
-              txtLimpo.slice(0, 30) +
-              '* para esta despesa.\n\nExemplos: _' +
-              (listaCat || 'Mercado, Lazer, Saúde') +
-              '_\nOu mande *cancela* para descartar.',
+            '🔄 Troquei para *' +
+              (novoTipo === 'receita' ? 'Receita' : 'Despesa') +
+              '*.\n\n' +
+              textoRascunho(drT, completoT),
           )
         }
-        return e.json(200, { ok: true, etapa: 'rascunho', ignorado: 'categoria_invalida' })
+        return e.json(200, {
+          ok: true,
+          etapa: completoT ? 'aguardando_ok' : 'rascunho',
+          tipo: novoTipo,
+        })
       }
-      drP.cg = catResp
+    }
+  }
+
+  // ---- RESPONDEU A PERGUNTA: só sugere categoria se CASAR; senão recalcula ---
+  // Antes, qualquer texto virava tentativa de categoria: quem respondesse uma
+  // receita nova ouvisse "não achei a categoria". Agora, se não casar com
+  // categoria nenhuma, o texto é tratado como um NOVO lançamento.
+  if (pendente) {
+    var drP = lerRascunho(pendente)
+    if (drP && !drP.cg && txtLimpo !== '') {
+      var catResp = categoriaDe(uid, txtLimpo, drP.t)
+      if (catResp) {
+        drP.cg = catResp
+        try {
+          drP.cgn = String($app.findRecordById('categorias_user', catResp).getString('nome'))
+        } catch (_) {
+          drP.cgn = txtLimpo.slice(0, 40)
+        }
+        gravarRascunho(drP, 'aguardando_ok', pendente)
+        if (numeroReal) responder(instancia, tele, textoRascunho(drP, true))
+        return e.json(200, { ok: true, etapa: 'aguardando_ok' })
+      }
+      // Não casou: descarta o rascunho antigo e segue como lançamento novo.
       try {
-        drP.cgn = String($app.findRecordById('categorias_user', catResp).getString('nome'))
-      } catch (_) {
-        drP.cgn = txtLimpo.slice(0, 40)
-      }
-      gravarRascunho(drP, 'aguardando_ok', pendente)
-      if (numeroReal) responder(instancia, tele, textoRascunho(drP, true))
-      return e.json(200, { ok: true, etapa: 'aguardando_ok' })
+        $app.delete(pendente)
+      } catch (_) {}
     }
   }
 
