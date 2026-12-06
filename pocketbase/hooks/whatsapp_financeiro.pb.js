@@ -93,10 +93,21 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
     }
     return achados
   }
+  // RECEITA: vocabulário amplo. "INSS", "aposentadoria", "13º", "benefício",
+  // "PIX recebido", "vale", "auxílio", "entrou", "recebi" — sem isto o
+  // lançamento de receita virava despesa e não havia como corrigir conversando.
   var ehReceita = function (texto) {
-    return /\b(recebi|recebido|receita|entrou|caiu|sal[aá]rio|pagaram|depositaram|reembolso|estorno|vendi|venda)\b/i.test(
+    return /\b(recebi|recebido|receita|entrou|caiu|sal[aá]rio|pagaram|depositaram|reembolso|estorno|vendi|venda|inss|aposentadoria|benef[ií]cio|aux[ií]lio|13[ºo°]|d[eé]cimo|pix recebido|transferência recebida|vale|rendimento|juros|dividendo|lucro|reembolsaram)\b/i.test(
       String(texto),
     )
+  }
+  // "receita e não despesa", "era receita", "troca para receita" — correção
+  // explícita do tipo, que antes caía na busca de categoria.
+  var ehCorrecaoReceita = function (texto) {
+    return /\b(receita|entrada)\b/i.test(String(texto))
+  }
+  var ehCorrecaoDespesa = function (texto) {
+    return /\b(despesa|sa[ií]da|gasto)\b/i.test(String(texto))
   }
   var descricao = function (texto) {
     var t = String(texto).replace(/R\$/gi, ' ').replace(/reais/gi, ' ')
@@ -112,7 +123,7 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
     if (!t && msg.extendedTextMessage) t = msg.extendedTextMessage.text || ''
     if (!t && msg.imageMessage) t = msg.imageMessage.caption || '[foto]'
     if (!t && msg.documentMessage) t = msg.documentMessage.caption || '[documento]'
-    if (!t && msg.audioMessage) t = '[áudio]'
+    if (!t && msg.audioMessage) t = '[áudio: sem transcrição]'
     if (!t && msg.videoMessage) t = msg.videoMessage.caption || '[vídeo]'
     if (!t && msg.stickerMessage) t = '[figurinha]'
     return String(t || '')
