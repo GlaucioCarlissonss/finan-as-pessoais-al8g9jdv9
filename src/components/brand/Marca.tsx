@@ -116,12 +116,13 @@ export function LinhasIarx({
  *
  * Ord. do dono (07/12/2026): a assinatura deixa de ser texto "IARX" e passa a
  * ser a arte. As linhas verticais ficam só na logo principal, nunca aqui.
- * `alturaArte` padrão 12px — abaixo de 10px a arte perde o relevo.
+ * `alturaArte` padrão 16px — medido na tela: abaixo de 16px a arte vira
+ * mancha colorida e não se lê "a/r/x" (14px já borra o relevo).
  */
 export function AssinaturaIarx({
   className,
   tonClaro = false,
-  alturaArte = 12,
+  alturaArte = 16,
 }: {
   className?: string
   tonClaro?: boolean

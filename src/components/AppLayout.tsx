@@ -257,7 +257,7 @@ export function AppLayout({
       <footer className="border-t border-slate-200 bg-white/60 px-4 py-3 print:hidden">
         <div className="mx-auto flex max-w-6xl items-center justify-center gap-1.5 text-[11px] text-slate-400 sm:justify-start">
           <span>Meu Bolso · by</span>
-          <AssinaturaIarx alturaArte={11} />
+          <AssinaturaIarx />
         </div>
       </footer>
 
