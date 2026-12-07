@@ -141,16 +141,19 @@ export function MarcaFerramenta({
           {ferramenta}
         </span>
         {descricao && (
-          <span
-            className={cn(
-              'mt-1 text-[11px] font-medium leading-none truncate',
-              tonClaro ? 'text-slate-400' : 'text-slate-500',
-            )}
-          >
-            {descricao}
+          <span className="mt-1 flex items-center gap-1 whitespace-nowrap">
+            <span
+              className={cn(
+                'text-[11px] font-medium leading-none truncate',
+                tonClaro ? 'text-slate-400' : 'text-slate-500',
+              )}
+            >
+              {descricao}
+            </span>
+            {comAssinatura && <AssinaturaIarx tonClaro={tonClaro} />}
           </span>
         )}
-        {comAssinatura && <AssinaturaIarx className="mt-1.5" tonClaro={tonClaro} />}
+        {!descricao && comAssinatura && <AssinaturaIarx className="mt-1.5" tonClaro={tonClaro} />}
       </span>
     </span>
   )
