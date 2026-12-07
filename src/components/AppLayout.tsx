@@ -23,6 +23,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { cn } from '@/lib/utils'
+import { MarcaFerramenta } from '@/components/brand/Marca'
 import {
   BarChart3,
   ChevronLeft,
@@ -107,12 +108,13 @@ export function AppLayout({
 
       <header className="sticky top-0 z-40 border-b border-slate-200 bg-white">
         <div className="mx-auto flex h-14 max-w-6xl items-center gap-3 px-4">
-          <span className="flex items-center gap-2 font-bold text-slate-900">
-            <span className="flex size-8 items-center justify-center rounded-lg bg-emerald-500 text-white">
-              <Wallet aria-hidden="true" className="size-4" />
-            </span>
-            Meu Bolso
-          </span>
+          {/* Marca IARX: nome da ferramenta em destaque, "by IARX" abaixo. */}
+          <NavLink
+            to="/"
+            className="shrink-0 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <MarcaFerramenta ferramenta="Meu Bolso" descricao="Controle financeiro pessoal" />
+          </NavLink>
 
           <span className="ml-auto" />
 
@@ -194,7 +196,7 @@ export function AppLayout({
         >
           <Button
             onClick={onNovo}
-            className="mb-2 h-11 w-full justify-start gap-3 rounded-full bg-violet-600 text-base font-semibold text-white hover:bg-violet-700 focus-visible:ring-2 focus-visible:ring-violet-400 focus-visible:ring-offset-2"
+            className="mb-2 h-11 w-full justify-start gap-3 rounded-full bg-[#1E2A4A] text-base font-semibold text-white hover:bg-[#141C33] focus-visible:ring-2 focus-visible:ring-[#4A7EB5] focus-visible:ring-offset-2"
           >
             <Plus aria-hidden="true" className="size-5" />
             Novo
@@ -206,7 +208,7 @@ export function AppLayout({
               className={({ isActive }) =>
                 cn(
                   'flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                  isActive && 'bg-emerald-50 font-semibold text-emerald-700',
+                  isActive && 'bg-[#EEF3FA] font-semibold text-[#1E2A4A]',
                 )
               }
             >
@@ -257,7 +259,7 @@ export function AppLayout({
                 className={({ isActive }) =>
                   cn(
                     'flex min-h-14 flex-col items-center justify-center gap-0.5 text-[10px] font-medium text-slate-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
-                    isActive && 'font-semibold text-emerald-600',
+                    isActive && 'font-semibold text-[#1E2A4A]',
                   )
                 }
               >
