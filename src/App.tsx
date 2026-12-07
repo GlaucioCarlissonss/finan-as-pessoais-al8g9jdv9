@@ -19,6 +19,7 @@ import DashboardFinanceiro from '@/pages/DashboardFinanceiro'
 import Configuracoes from '@/pages/Configuracoes'
 import CentralAjuda from '@/pages/CentralAjuda'
 import Recorrentes from '@/pages/Recorrentes'
+import WhatsAppConexao from '@/pages/WhatsAppConexao'
 import NotFound from '@/pages/NotFound'
 import { ModalLancamento } from '@/components/ModalLancamento'
 import { SpinnerCentral } from '@/components/SpinnerCentral'
@@ -90,6 +91,7 @@ function AppInterno() {
           <Route path="/dashboard-financeiro" element={<DashboardFinanceiro />} />
           <Route path="/configuracoes" element={<Configuracoes />} />
           <Route path="/ajuda" element={<CentralAjuda />} />
+          <Route path="/whatsapp" element={<WhatsAppConexao />} />
           <Route path="*" element={<NotFound />} />
         </Route>
       </Routes>

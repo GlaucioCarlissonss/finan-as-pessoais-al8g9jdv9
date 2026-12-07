@@ -41,6 +41,7 @@ import {
   Target,
   Plus,
   Wallet,
+  MessageCircle,
 } from 'lucide-react'
 
 export const ROTAS = [
@@ -54,6 +55,7 @@ export const ROTAS = [
   { to: '/relatorios', rotulo: 'Relatórios', icone: BarChart3 },
   { to: '/dashboard-financeiro', rotulo: 'Dashboard Financeiro', icone: Table2 },
   { to: '/recorrentes', rotulo: 'Recorrentes', icone: Repeat },
+  { to: '/whatsapp', rotulo: 'WhatsApp', icone: MessageCircle },
   { to: '/configuracoes', rotulo: 'Configurações', icone: Settings },
   { to: '/ajuda', rotulo: 'Central de Ajuda', icone: CircleHelp },
 ] as const
