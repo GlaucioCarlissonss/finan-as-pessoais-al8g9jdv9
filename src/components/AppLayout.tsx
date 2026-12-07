@@ -23,7 +23,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { cn } from '@/lib/utils'
-import { MarcaFerramenta } from '@/components/brand/Marca'
+import { MarcaFerramenta, LinhasIarx } from '@/components/brand/Marca'
 import {
   BarChart3,
   ChevronLeft,
@@ -246,6 +246,15 @@ export function AppLayout({
           <Outlet />
         </main>
       </div>
+
+      <footer className="border-t border-slate-200 bg-white/60 px-4 py-3 print:hidden">
+        <div className="mx-auto flex max-w-6xl items-center justify-center gap-2 text-[11px] text-slate-400 sm:justify-start">
+          <LinhasIarx altura={3} largura={24} opacidade={0.5} />
+          <span>
+            Meu Bolso · by <span className="font-semibold text-slate-500">IARX</span>
+          </span>
+        </div>
+      </footer>
 
       <nav
         aria-label="Navegação inferior"

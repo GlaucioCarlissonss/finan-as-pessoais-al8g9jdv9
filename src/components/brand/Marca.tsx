@@ -55,7 +55,40 @@ export function BarrasIarx({
   )
 }
 
-/** Assinatura "by IARX" — chancela que acompanha o nome da ferramenta. */
+/**
+ * Linhas do rodapé — as 4 barras da marca em versão discreta.
+ *
+ * Pedido do dono (07/12/2026): a logo com as linhas verticais não deve
+ * aparecer junto do nome. As barras descem para o rodapé como uma faixa fina
+ * de cores, com opacidade baixa.
+ */
+export function LinhasIarx({
+  className,
+  altura = 3,
+  largura = 28,
+  opacidade = 0.55,
+}: {
+  className?: string
+  altura?: number
+  largura?: number
+  opacidade?: number
+}) {
+  const faixas = [IARX.amarelo, IARX.azulClaro, IARX.azulMarinho, IARX.vermelho]
+  return (
+    <span
+      role="presentation"
+      aria-hidden="true"
+      className={cn('inline-flex items-stretch overflow-hidden rounded-[1px] shrink-0', className)}
+      style={{ height: altura, width: largura, opacity: opacidade }}
+    >
+      {faixas.map((cor) => (
+        <span key={cor} className="flex-1" style={{ backgroundColor: cor }} />
+      ))}
+    </span>
+  )
+}
+
+/** Assinatura "by IARX" — chancela que acompanha o nome da ferramenta, SEM símbolo. */
 export function AssinaturaIarx({
   className,
   tonClaro = false,
@@ -65,7 +98,6 @@ export function AssinaturaIarx({
 }) {
   return (
     <span className={cn('inline-flex items-center gap-1.5 select-none', className)}>
-      <BarrasIarx tamanho={12} tonClaro={tonClaro} />
       <span
         className={cn(
           'text-[10px] font-medium leading-none tracking-wide',
@@ -99,9 +131,10 @@ export function MarcaFerramenta({
   tamanhoSimbolo?: number
   comAssinatura?: boolean
 }) {
+  // Ord. do dono (07/12/2026): o cabeçalho não leva mais o símbolo de barras.
+  void tamanhoSimbolo
   return (
     <span className={cn('flex items-center gap-2.5 min-w-0', className)}>
-      <BarrasIarx tamanho={tamanhoSimbolo} tonClaro={tonClaro} />
       <span className="flex flex-col leading-none min-w-0">
         <span
           className={cn(
