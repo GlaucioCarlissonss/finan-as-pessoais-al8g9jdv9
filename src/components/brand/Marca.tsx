@@ -5,6 +5,7 @@
 // e em destaque; o IARX vem abaixo, em corpo menor, como assinatura ("by IARX").
 // NUNCA "IARX — Meu Bolso". Nenhuma lógica funcional — apenas identidade visual.
 import { cn } from '@/lib/utils'
+import { ArteIarx } from '@/components/brand/ArteIarx'
 
 /** Paleta institucional IARX — a mesma dos demais apps. */
 export const IARX = {
@@ -96,23 +97,16 @@ export function AssinaturaIarx({
   className?: string
   tonClaro?: boolean
 }) {
-  // Ord. do dono (07/12/2026): o "by IARX" usa a faixa horizontal de 4 cores.
+  // Ord. do dono (07/12/2026): "by" + a ARTE oficial, sem as linhas.
+  // As linhas verticais ficam só na logo principal.
   return (
-    <span className={cn('inline-flex items-center gap-1.5 select-none', className)}>
-      <LinhasIarx altura={9} largura={16} opacidade={0.9} />
+    <span className={cn('inline-flex items-center gap-1 select-none', className)}>
       <span
-        className={cn(
-          'text-[10px] font-medium leading-none tracking-wide',
-          tonClaro ? 'text-slate-300' : 'text-slate-500',
-        )}
+        className={cn('text-[10px] font-medium', tonClaro ? 'text-slate-300' : 'text-slate-500')}
       >
-        <span className="mr-1 opacity-70">by</span>
-        <span
-          className={cn('font-bold tracking-tight', tonClaro ? 'text-white' : 'text-[#1E2A4A]')}
-        >
-          IARX
-        </span>
+        by
       </span>
+      <ArteIarx altura={11} />
     </span>
   )
 }
