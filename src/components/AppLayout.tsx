@@ -23,7 +23,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { cn } from '@/lib/utils'
-import { MarcaFerramenta, LinhasIarx } from '@/components/brand/Marca'
+import { MarcaFerramenta, AssinaturaIarx } from '@/components/brand/Marca'
 import {
   BarChart3,
   ChevronLeft,
@@ -65,6 +65,10 @@ const NA_BARRA = [0, 1, 3, 5, 7]
 
 /* Rotas "antigas" da sidebar, exibidas antes de Configurações e Ajuda. */
 const ROTAS_PRINCIPAIS = ROTAS.slice(0, 9)
+
+/* Modo dia: o marinho puro (#1E2A4A) sobre branco dá 14:1 e lê como quase
+   preto. Este tom mantém o azul da marca com 9,3:1. Regra do dono (07/12/2026). */
+const MARINHO_LEITURA = 'text-[#2F4676]'
 
 function iniciais(nome: string): string {
   const partes = nome.trim().split(/\s+/).filter(Boolean)
@@ -110,12 +114,13 @@ export function AppLayout({
 
       <header className="sticky top-0 z-40 border-b border-slate-200 bg-white">
         <div className="mx-auto flex h-14 max-w-6xl items-center gap-3 px-4">
-          {/* Marca IARX: nome da ferramenta em destaque, "by IARX" abaixo. */}
+          {/* Marca IARX: ferramenta em destaque e, na mesma linha da descrição,
+              "by" + arte (ord. do dono 07/12/2026). */}
           <NavLink
             to="/"
             className="shrink-0 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <MarcaFerramenta ferramenta="Meu Bolso" descricao="Controle financeiro pessoal" />
+            <MarcaFerramenta ferramenta="Meu Bolso" descricao="Controle financeiro" />
           </NavLink>
 
           <span className="ml-auto" />
@@ -154,7 +159,7 @@ export function AppLayout({
               >
                 <span
                   aria-hidden="true"
-                  className="flex size-8 items-center justify-center rounded-full bg-violet-500 text-xs font-bold text-white"
+                  className="flex size-8 items-center justify-center rounded-full bg-[#2F4676] text-xs font-bold text-white"
                 >
                   {iniciais(usuario?.nome || 'usuário')}
                 </span>
@@ -210,7 +215,7 @@ export function AppLayout({
               className={({ isActive }) =>
                 cn(
                   'flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                  isActive && 'bg-[#EEF3FA] font-semibold text-[#1E2A4A]',
+                  isActive && cn('bg-[#EEF3FA] font-semibold', MARINHO_LEITURA),
                 )
               }
             >
@@ -226,7 +231,7 @@ export function AppLayout({
               className={({ isActive }) =>
                 cn(
                   'flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                  isActive && 'bg-emerald-50 font-semibold text-emerald-700',
+                  isActive && cn('bg-[#EEF3FA] font-semibold', MARINHO_LEITURA),
                 )
               }
             >
@@ -250,11 +255,9 @@ export function AppLayout({
       </div>
 
       <footer className="border-t border-slate-200 bg-white/60 px-4 py-3 print:hidden">
-        <div className="mx-auto flex max-w-6xl items-center justify-center gap-2 text-[11px] text-slate-400 sm:justify-start">
-          <LinhasIarx altura={3} largura={24} opacidade={0.5} />
-          <span>
-            Meu Bolso · by <span className="font-semibold text-slate-500">IARX</span>
-          </span>
+        <div className="mx-auto flex max-w-6xl items-center justify-center gap-1.5 text-[11px] text-slate-400 sm:justify-start">
+          <span>Meu Bolso · by</span>
+          <AssinaturaIarx alturaArte={11} />
         </div>
       </footer>
 
@@ -270,7 +273,7 @@ export function AppLayout({
                 className={({ isActive }) =>
                   cn(
                     'flex min-h-14 flex-col items-center justify-center gap-0.5 text-[10px] font-medium text-slate-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
-                    isActive && 'font-semibold text-[#1E2A4A]',
+                    isActive && cn('font-semibold', MARINHO_LEITURA),
                   )
                 }
               >

@@ -247,7 +247,7 @@ export default function WhatsAppConexao() {
               <span className="flex size-14 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
                 <Check className="size-7" aria-hidden />
               </span>
-              <p className="font-bold text-[#1E2A4A]">WhatsApp conectado!</p>
+              <p className="font-bold text-[#2F4676]">WhatsApp conectado!</p>
             </div>
           ) : (
             <div className="flex flex-col items-center gap-3">
