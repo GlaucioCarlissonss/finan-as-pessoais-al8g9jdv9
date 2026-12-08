@@ -80,7 +80,11 @@ function chaveOrdenacao(l: Lancamento, coluna: Coluna, dados: DadosApp): string 
     case 'total':
       return valorTotalCompra(l)
     case 'valor':
-      return l.tipo === 'receita' ? -l.valor : l.valor
+      /* Revisão de 08/12: era `receita ? -valor : valor`, e a receita de
+         R$ 100 vinha antes da despesa de R$ 900 na crescente (chaves -100
+         e 900). Agora a chave é o valor COM sinal: despesa negativa,
+         receita positiva — crescente começa na despesa maior. */
+      return l.tipo === 'receita' ? l.valor : -l.valor
     default:
       return 0
   }

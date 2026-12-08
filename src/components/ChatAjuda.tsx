@@ -11,6 +11,13 @@
  * "Dúvidas desta tela", que cobria conteúdo da tela no celular. Agora é um
  * círculo de 44 px só com o "?", com o nome acessível no aria-label (leitor de
  * tela continua ouvindo; quem enxerga vê só o ícone).
+ *
+ * CORREÇÃO DE 08/12 (revisão da v0.0.153): em /lancamentos existe o botão
+ * flutuante "+" (FabNovo: 56 px em bottom-20 right-4, z-30) e este "?" (44 px,
+ * mesmo canto, z-40) ficava EXATAMENTE por cima dele. Medido em 390 px de
+ * largura: FAB 318–374 × 708–764, dúvidas 330–374 × 720–764 — o centro do "+"
+ * respondia "Dúvidas". Onde existe FAB, o "?" sobe para bottom 148 px
+ * (80 do FAB + 56 de altura + 12 de folga).
  */
 import { useEffect, useRef, useState } from 'react'
 import { useLocation } from 'react-router-dom'
@@ -36,6 +43,9 @@ const SLUG_POR_ROTA: Record<string, { slug: string; nome: string }> = {
   '/whatsapp': { slug: 'whatsapp', nome: 'WhatsApp' },
   '/ajuda': { slug: 'ajuda', nome: 'Central de Ajuda' },
 }
+
+/** Rotas onde o FabNovo (botão "+") ocupa o canto inferior direito. */
+const ROTAS_COM_FAB = new Set(['/lancamentos'])
 
 type Pergunta = { pergunta: string; resposta: string }
 type Fala = { de: 'voce' | 'bot'; texto: string; sugestao?: string }
@@ -122,6 +132,9 @@ export function ChatAjuda() {
     }
   }
 
+  /* Onde o FAB existe, o "?" sobe; senão os dois caem no mesmo pixel. */
+  const acimaDoFab = ROTAS_COM_FAB.has(pathname)
+
   return (
     <>
       {/* Bolinha só com o "?" — sem texto visível (ordem do dono, 08/12). */}
@@ -132,7 +145,8 @@ export function ChatAjuda() {
         aria-label={aberto ? 'Fechar dúvidas desta tela' : `Dúvidas sobre a tela ${tela.nome}`}
         title={`Dúvidas sobre ${tela.nome}`}
         className={cn(
-          'fixed bottom-20 right-4 z-40 grid size-11 place-items-center rounded-full bg-[#1E2A4A] text-white shadow-lg transition-colors hover:bg-[#141C33] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4A7EB5] focus-visible:ring-offset-2 md:bottom-6',
+          'fixed right-4 z-40 grid size-11 place-items-center rounded-full bg-[#1E2A4A] text-white shadow-lg transition-colors hover:bg-[#141C33] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4A7EB5] focus-visible:ring-offset-2 md:bottom-6',
+          acimaDoFab ? 'bottom-[9.25rem]' : 'bottom-20',
           aberto && 'hidden',
         )}
       >
