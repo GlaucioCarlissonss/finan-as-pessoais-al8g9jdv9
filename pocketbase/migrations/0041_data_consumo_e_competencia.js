@@ -16,10 +16,10 @@
 //   3. reescreve `data` para o dia 1º do mês de competência;
 //   4. preenche parcela_num / parcela_total / parcela_texto a partir do texto
 //      que já existia na observação ("Fatura 12/2026 · parcela 11/12"), e
-//      valor_total_compra = parcela_num × valor da parcela.
+//      valor_total_compra = parcela × valor da parcela.
 //
-// Nada é apagado e tudo é idempotente: rodar de novo não muda o que já está
-// preenchido (`data_consumo` vazia é a marca de "ainda não convertido").
+// Nada é apagado e é idempotente: `data_consumo` vazia é a marca de "ainda não
+// convertido".
 migrate(
   (app) => {
     const col = app.findCollectionByNameOrId('lancamentos_user')
@@ -28,8 +28,6 @@ migrate(
       col.fields.add(new DateField({ name: 'data_consumo', required: false }))
     }
 
-    // Índice para relatório por dia real de compra (a tela filtra por mês de
-    // competência em `data`; o gráfico diário lê `data_consumo`).
     const atuais = col.indexes || []
     let temIndice = false
     for (let i = 0; i < atuais.length; i++) {
@@ -44,14 +42,8 @@ migrate(
     app.save(col)
 
     // ---- 2 e 3) data original -> data_consumo; data -> 1º dia da competência
-    //
-    // A competência é o mês do consumo, EXCETO quando o cartão tem dia de
-    // fechamento e a compra foi feita depois dele: aí cai no mês seguinte.
-    // Lançamento sem cartão (conta, carteira) não tem fechamento: fica no mês
-    // do próprio consumo.
-    //
-    // O horário 12:00:00Z é o padrão do app (meia-noite UTC volta um dia em
-    // fuso negativo — regra medida no 82588 e já usada em todo o projeto).
+    // Horário 12:00:00Z é o padrão do app (meia-noite UTC volta um dia em fuso
+    // negativo).
     app
       .db()
       .newQuery(
@@ -72,7 +64,6 @@ migrate(
       .execute()
 
     // ---- 4) parcelas a partir da observação ----
-    // Formato gravado pela leitura de fatura: "Fatura 12/2026 · parcela 11/12".
     app
       .db()
       .newQuery(
@@ -91,7 +82,6 @@ migrate(
       )
       .execute()
 
-    // "3 de 10" pronto para a tela, sem ela ter de montar.
     app
       .db()
       .newQuery(
@@ -102,9 +92,8 @@ migrate(
       )
       .execute()
 
-    // Valor cheio da compra. É DERIVADO (parcela × quantidade): compra com
-    // juros tem total maior que isso, e o laudo diz isso. Só preenche onde o
-    // campo está vazio, para nunca sobrescrever um valor vindo da fatura.
+    // Valor cheio DERIVADO (parcela × quantidade). Só onde está vazio, para
+    // nunca sobrescrever um total que veio impresso da fatura.
     app
       .db()
       .newQuery(
@@ -115,8 +104,13 @@ migrate(
       )
       .execute()
 
-    const total = app.countRecords('lancamentos_user')
-    const convertidos = app.countRecords('lancamentos_user', "data_consumo != ''")
+    // Contagem por SQL: campo `date` não aceita filtro com string vazia.
+    const total = app.db().newQuery('SELECT COUNT(*) AS n FROM lancamentos_user').one().getInt('n')
+    const convertidos = app
+      .db()
+      .newQuery('SELECT COUNT(*) AS n FROM lancamentos_user WHERE data_consumo IS NOT NULL')
+      .one()
+      .getInt('n')
     console.log(
       '[0041] ' + convertidos + ' de ' + total + ' lançamentos com data_consumo e competência',
     )
@@ -126,10 +120,7 @@ migrate(
     // fica: é dado do dono e serve de histórico mesmo se a regra mudar.
     app
       .db()
-      .newQuery(
-        'UPDATE lancamentos_user SET data = data_consumo ' +
-          "WHERE data_consumo IS NOT NULL AND data_consumo != ''",
-      )
+      .newQuery('UPDATE lancamentos_user SET data = data_consumo WHERE data_consumo IS NOT NULL')
       .execute()
     console.log('[0041] rollback: data restaurada de data_consumo')
   },
