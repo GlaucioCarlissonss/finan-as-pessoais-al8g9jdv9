@@ -13,8 +13,14 @@
 import { useMemo, useState } from 'react'
 import type { useDados } from '@/hooks/useDados'
 import { deslocarMes, moeda, nomeMes, rotuloMesCurto, semaforo } from '@/lib/format'
-import { saldoTotal } from '@/hooks/useDados'
-import { faturaAberta, faturasDoCartao, limiteDisponivel } from '@/lib/fatura'
+import { hoje } from '@/lib/format'
+import {
+  faturaAberta,
+  faturasDoCartao,
+  lancamentosDaFaturaAberta,
+  limiteDisponivel,
+} from '@/lib/fatura'
+import { diaDoConsumo } from '@/lib/competencia'
 import type { Lancamento } from '@/lib/dados'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -142,19 +148,49 @@ export default function Dashboard({ dados, mes, onMes, onEditar }: Props) {
   /* O que o painel flutuante mostra ao clicar num card (ordem do dono, 08/12).
      Cada card abre a lista dos lançamentos que FORMAM aquele número. */
   const painelDados = useMemo(() => {
-    if (!painel) return { lista: [] as Lancamento[], total: 0 }
-    if (painel.tipo === 'receitas') return { lista: receitas, total: totalReceitas }
-    if (painel.tipo === 'despesas') return { lista: despesas, total: totalDespesas }
+    const vazio = { lista: [] as Lancamento[], total: 0, modo: 'sem' as const, ajuste: 0 }
+    if (!painel) return vazio
+    if (painel.tipo === 'receitas')
+      return { lista: receitas, total: totalReceitas, modo: 'sem' as const, ajuste: 0 }
+    if (painel.tipo === 'despesas')
+      return { lista: despesas, total: totalDespesas, modo: 'sem' as const, ajuste: 0 }
     if (painel.tipo === 'cartao') {
-      const noCartao = doMes.filter((l) => l.cartao_id && l.tipo === 'despesa')
-      return { lista: noCartao, total: noCartao.reduce((s, l) => s + l.valor, 0) }
+      const ref = hoje()
+      const lista = cartoes
+        .flatMap((c) => lancamentosDaFaturaAberta(c, lancamentos, ref))
+        .sort((a, b) => diaDoConsumo(b).localeCompare(diaDoConsumo(a)))
+      return {
+        lista,
+        total: lista.reduce((s, l) => s + l.valor, 0),
+        modo: 'sem' as const,
+        ajuste: 0,
+        legenda:
+          'fatura aberta · ' + lista.length + (lista.length === 1 ? ' lançamento' : ' lançamentos'),
+      }
     }
-    const doSaldo = [...doMes].sort((a, b) => a.data.localeCompare(b.data))
+    const emConta = lancamentos
+      .filter((l) => l.conta_id && l.pago)
+      .sort((a, b) => diaDoConsumo(a).localeCompare(diaDoConsumo(b)))
     return {
-      lista: doSaldo,
-      total: doSaldo.reduce((s, l) => s + (l.tipo === 'receita' ? l.valor : -l.valor), 0),
+      lista: emConta,
+      total: saldoAtual,
+      modo: 'com' as const,
+      ajuste: contas.reduce((s, c) => s + (c.saldo_inicial || 0), 0),
+      legenda:
+        emConta.length +
+        (emConta.length === 1 ? ' lançamento pago em conta' : ' lançamentos pagos em conta'),
     }
-  }, [painel, receitas, despesas, doMes, totalReceitas, totalDespesas])
+  }, [
+    painel,
+    receitas,
+    despesas,
+    cartoes,
+    lancamentos,
+    contas,
+    totalReceitas,
+    totalDespesas,
+    saldoAtual,
+  ])
 
   return (
     <div className="space-y-6 p-4 md:p-6">
@@ -417,6 +453,9 @@ export default function Dashboard({ dados, mes, onMes, onEditar }: Props) {
         mes={mes}
         lista={painelDados.lista}
         total={painelDados.total}
+        modo={painelDados.modo}
+        ajuste={painelDados.ajuste}
+        legenda={painelDados.legenda}
         onFechar={() => setPainel(null)}
         onEditar={(l) => {
           onEditar(l)
