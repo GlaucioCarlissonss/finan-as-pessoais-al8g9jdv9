@@ -11,9 +11,8 @@
    a lista que forma aquele número e o total no rodapé. Se a soma da lista não
    fechar com o card, o painel avisa em vez de esconder. */
 import { useMemo, useState } from 'react'
-import type { useDados } from '@/hooks/useDados'
-import { deslocarMes, moeda, nomeMes, rotuloMesCurto, semaforo } from '@/lib/format'
-import { hoje } from '@/lib/format'
+import { useDados, saldoTotal } from '@/hooks/useDados'
+import { deslocarMes, hoje, moeda, nomeMes, rotuloMesCurto, semaforo } from '@/lib/format'
 import {
   faturaAberta,
   faturasDoCartao,
