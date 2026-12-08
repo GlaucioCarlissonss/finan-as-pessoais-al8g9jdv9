@@ -1210,9 +1210,13 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
     if (cartaoInfo.nome) {
       try {
         var rCart = $http.send({
-          url: env('POCKETBASE_INTERNO') + '/backend/v1/cartoes/garantir',
+          url:
+            (env('PB_INSTANCE_URL') || env('POCKETBASE_INTERNO')) + '/backend/v1/cartoes/garantir',
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'x-service-key': env('FATURA_TOKEN') },
+          headers: {
+            'Content-Type': 'application/json',
+            'x-service-key': env('CARTOES_SERVICE_KEY') || env('FATURA_TOKEN'),
+          },
           body: JSON.stringify({
             user_id: uid,
             nome: cartaoInfo.nome,
