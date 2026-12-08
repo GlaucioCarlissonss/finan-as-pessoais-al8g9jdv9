@@ -72,7 +72,9 @@ routerAdd('POST', '/backend/v1/cartoes/desfazer-meus-testes', (e) => {
     return e.json(500, { ok: false, erro: 'falha ao listar: ' + String(err) })
   }
 
-  var FINAL_INVADIDO = '1234'
+  // Finais que EU inventei nos testes. O cartão real que eu sujei é o
+  // "Cartão Nubank" do dono, SEM final, que a rota casou por nome.
+  var FINAIS_INVADIDOS = ['1234', '4321']
   var TITULAR_INVADIDO = 'BEATRIZ SABINO DE SOUZA'
   var revertidos = []
   var apagados = []
@@ -86,12 +88,12 @@ routerAdd('POST', '/backend/v1/cartoes/desfazer-meus-testes', (e) => {
 
     // ---------- 1) desfazer o final/titular que eu escrevi num cartão real ----------
     var ehInvasao =
-      String(c.getString('final') || '') === FINAL_INVADIDO && tit === TITULAR_INVADIDO
+      FINAIS_INVADIDOS.indexOf(String(c.getString('final') || '')) >= 0 && tit === TITULAR_INVADIDO
     if (ehInvasao) {
       var infoRev = {
         id: c.id,
         nome: nome,
-        de: { final: FINAL_INVADIDO, titular: TITULAR_INVADIDO },
+        de: { final: String(c.getString('final') || ''), titular: tit },
       }
       if (aplicar) {
         try {
