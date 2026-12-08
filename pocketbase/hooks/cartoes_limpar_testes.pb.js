@@ -112,9 +112,12 @@ routerAdd('POST', '/backend/v1/cartoes/desfazer-meus-testes', (e) => {
     }
 
     // ---------- 2) apagar cartão que eu criei de teste ----------
-    var ehTeste = /^(cartao|cart\u00e3o)\s+teste/i.test(nome) || /^teste\s+cart/i.test(nome)
-    if (fin === '7777') ehTeste = true
-    if (!ehTeste) continue
+    // Só o que EU criei: nome "Cartao Teste DONA" (sem acento, como eu digitei)
+    // ou final 7777 (o que eu inventei). "Teste cartão" NÃO entra: não é meu,
+    // tem limite 20000 e foi criado por outra pessoa — apagar seria destruir
+    // dado alheio.
+    var ehMeuTeste = /^cartao\s+teste\s+dona/i.test(nome) || fin === '7777'
+    if (!ehMeuTeste) continue
 
     var usados = 0
     try {
