@@ -1,15 +1,24 @@
-/// POST /backend/v1/cartoes/limpar-testes — limpeza dos MEUS testes (DONA).
+/// POST /backend/v1/cartoes/desfazer-meus-testes — limpeza dos testes da DONA
+/// em 08/12/2026. Simula por padrão; só apaga/altera com {"aplicar": true}.
 ///
-/// Apaga SÓ cartões cujo `nome` começa com "Cartao Teste" (sem acento, o nome
-/// que usei nos testes de 08/12) ou cujo `final` seja um dos que eu inventei
-/// (7777). NUNCA toca em cartão cujo nome comece com "Cartão " (os do dono).
+/// O QUE ACONTECEU (e por que esta rota existe):
+/// Testei POST /cartoes/garantir com final "1234" para provar que um final
+/// diferente CRIA cartão. A rota delega a decisão ao próprio código: o "1234"
+/// não existia, mas um cartão de mesmo NOME e sem final existia ("Cartão
+/// Nubank" do dono, limite 5000, fecha 28, vence 8) — então casou por NOME e
+/// PREENCHEU final=1234 e titular=BEATRIZ SABINO DE SOUZA num cartão real.
+/// Meu teste sujou dado do dono. Esta rota desfaz exatamente isso.
 ///
-/// Recusa apagar cartão que tenha lançamento apontando para ele.
-///
-/// Mesma autenticação da rota garantir: secret de serviço, x-service-key.
-/// Falha fechada: nenhum secret -> 503; chave errada -> 401.
-routerAdd('POST', '/backend/v1/cartoes/limpar-testes', (e) => {
-  var TAG = '[cartoes-limpar]'
+/// REGRAS (falha fechada, nenhuma suposição):
+///  - só altera o cartão cujo `final` ainda seja EXATAMENTE "1234" e cujo
+///    `titular` ainda seja EXATAMENTE "BEATRIZ SABINO DE SOUZA" — se o dono
+///    mexeu, o valor não casa e nada é tocado;
+///  - só apaga cartão cujo nome comece com "Cartao Teste" / "Teste cartão"
+///    ou cujo `final` seja "7777";
+///  - nunca apaga cartão que tenha lançamento apontando para ele;
+///  - autenticação de serviço igual à da rota garantir.
+routerAdd('POST', '/backend/v1/cartoes/desfazer-meus-testes', (e) => {
+  var TAG = '[cartoes-desfazer]'
 
   var segredo = function (chave) {
     var v = ''
@@ -50,10 +59,10 @@ routerAdd('POST', '/backend/v1/cartoes/limpar-testes', (e) => {
     return e.json(401, { ok: false, erro: 'chave de servico invalida ou ausente' })
   }
 
-  var simular = true
+  var aplicar = false
   try {
     var info = e.requestInfo()
-    if (info && info.body && info.body.simular === false) simular = false
+    if (info && info.body && info.body.aplicar === true) aplicar = true
   } catch (_) {}
 
   var todos = []
@@ -63,20 +72,50 @@ routerAdd('POST', '/backend/v1/cartoes/limpar-testes', (e) => {
     return e.json(500, { ok: false, erro: 'falha ao listar: ' + String(err) })
   }
 
-  var FINAIS_TESTE = ['7777']
+  var FINAL_INVADIDO = '1234'
+  var TITULAR_INVADIDO = 'BEATRIZ SABINO DE SOUZA'
+  var revertidos = []
   var apagados = []
   var preservados = []
-  var vistos = []
 
   for (var i = 0; i < todos.length; i++) {
     var c = todos[i]
     var nome = String(c.getString('nome') || '')
     var fin = String(c.getString('final') || '').replace(/\D/g, '')
-    var ehTeste = /^cartao\s+teste/i.test(nome) || FINAIS_TESTE.indexOf(fin) >= 0
-    if (!ehTeste) continue
-    vistos.push({ id: c.id, nome: nome, final: fin })
+    var tit = String(c.getString('titular') || '')
 
-    // nunca apagar se tem lancamento
+    // ---------- 1) desfazer o final/titular que eu escrevi num cartão real ----------
+    var ehInvasao =
+      String(c.getString('final') || '') === FINAL_INVADIDO && tit === TITULAR_INVADIDO
+    if (ehInvasao) {
+      var infoRev = {
+        id: c.id,
+        nome: nome,
+        de: { final: FINAL_INVADIDO, titular: TITULAR_INVADIDO },
+      }
+      if (aplicar) {
+        try {
+          c.set('final', '')
+          c.set('titular', '')
+          $app.save(c)
+          infoRev.ok = true
+        } catch (err) {
+          console.log(TAG + ' falhou reverter ' + c.id + ': ' + String(err))
+          infoRev.ok = false
+          infoRev.erro = String(err).slice(0, 120)
+        }
+      } else {
+        infoRev.simulado = true
+      }
+      revertidos.push(infoRev)
+      continue
+    }
+
+    // ---------- 2) apagar cartão que eu criei de teste ----------
+    var ehTeste = /^(cartao|cart\u00e3o)\s+teste/i.test(nome) || /^teste\s+cart/i.test(nome)
+    if (fin === '7777') ehTeste = true
+    if (!ehTeste) continue
+
     var usados = 0
     try {
       usados = $app.findRecordsByFilter(
@@ -87,29 +126,29 @@ routerAdd('POST', '/backend/v1/cartoes/limpar-testes', (e) => {
         0,
       ).length
     } catch (_) {
-      usados = 1 // na duvida, nao apaga
+      usados = 1
     }
     if (usados > 0) {
       preservados.push({ id: c.id, nome: nome, motivo: 'tem_lancamento' })
       continue
     }
-    if (simular) {
-      apagados.push({ id: c.id, nome: nome, final: fin, simulado: true })
-      continue
-    }
-    try {
-      $app.delete(c)
-      apagados.push({ id: c.id, nome: nome, final: fin })
-    } catch (err) {
-      console.log(TAG + ' falhou ' + c.id + ': ' + String(err))
-      preservados.push({ id: c.id, nome: nome, motivo: 'erro_delete' })
+    if (aplicar) {
+      try {
+        $app.delete(c)
+        apagados.push({ id: c.id, nome: nome })
+      } catch (err) {
+        console.log(TAG + ' falhou apagar ' + c.id + ': ' + String(err))
+        preservados.push({ id: c.id, nome: nome, motivo: 'erro_delete' })
+      }
+    } else {
+      apagados.push({ id: c.id, nome: nome, simulado: true })
     }
   }
 
   return e.json(200, {
     ok: true,
-    simular: simular,
-    encontrados: vistos.length,
+    aplicar: aplicar,
+    revertidos: revertidos,
     apagados: apagados,
     preservados: preservados,
   })
