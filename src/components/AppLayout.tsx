@@ -24,6 +24,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { cn } from '@/lib/utils'
 import { MarcaFerramenta, AssinaturaIarx } from '@/components/brand/Marca'
+import { ChatAjuda } from '@/components/ChatAjuda'
 import {
   BarChart3,
   ChevronLeft,
@@ -260,6 +261,8 @@ export function AppLayout({
           <AssinaturaIarx />
         </div>
       </footer>
+
+      <ChatAjuda />
 
       <nav
         aria-label="Navegação inferior"

@@ -3,6 +3,7 @@ import { NavLink } from 'react-router-dom'
 import type { Categoria, Conta, Cartao, Lancamento } from '@/lib/dados'
 import { rotuloData, rotuloMes } from '@/lib/format'
 import { mesFatura } from '@/lib/fatura'
+import { diaDoConsumo, textoParcela } from '@/lib/competencia'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { cn } from '@/lib/utils'
@@ -88,14 +89,11 @@ export function LinhaLancamento({
           )}
         </p>
         <p className="truncate text-xs text-slate-500">
-          {rotuloData(l.data)} · {cat.nome} · {nomeDestino(l, contas, cartoes)}
-          {l.cartao_id &&
-            ` · fatura ${rotuloMes(
-              mesFatura(
-                l,
-                cartoes.find((c) => c.id === l.cartao_id),
-              ),
-            )}`}
+          {rotuloData(diaDoConsumo(l))} · {cat.nome} · {nomeDestino(l, contas, cartoes)}
+          {l.cartao_id && ` · fatura ${rotuloMes(mesFatura(l))}`}
+          {l.parcela_total && l.parcela_total > 1 && l.parcela_num
+            ? ` · parcela ${textoParcela(l.parcela_num, l.parcela_total)}`
+            : ''}
           {l.tags
             ? ` · ${l.tags
                 .split(',')

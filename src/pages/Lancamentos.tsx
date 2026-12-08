@@ -1,10 +1,20 @@
-/* Lançamentos: lista filtrável por mês, tipo, categoria, conta/cartão e busca,
-   separando efetivados de previstos (futuros). */
+/* Lançamentos: tabela filtrável por mês, tipo, categoria, conta/cartão e busca,
+   separando efetivados de previstos (futuros).
+
+   Pedido do dono (08/12/2026): a lista não mostrava o dia da compra, qual
+   parcela era aquela nem o valor cheio da compra. Agora são colunas:
+
+     Data do consumo | Descrição | Categoria | Destino | Parcela | Valor total | Valor
+
+   No celular a tabela continua sendo tabela, com rolagem horizontal: esconder
+   a coluna de parcela era justamente o defeito reclamado. */
 import { useMemo, useState } from 'react'
 import { type DadosApp } from '@/hooks/useDados'
 import { remover, type Lancamento } from '@/lib/dados'
-import { moeda, rotuloMes } from '@/lib/format'
-import { FabNovo, Kpi, LinhaLancamento } from '@/components/pecas'
+import { moeda, rotuloData, rotuloMes } from '@/lib/format'
+import { diaDoConsumo, textoParcela, valorTotalCompra } from '@/lib/competencia'
+import { mesFatura } from '@/lib/fatura'
+import { FabNovo, Kpi, nomeCategoria, nomeDestino } from '@/components/pecas'
 import { ModalLancamento } from '@/components/ModalLancamento'
 import {
   AlertDialog,
@@ -28,9 +38,163 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { deslocarMes } from '@/lib/format'
-import { Plus } from 'lucide-react'
+import { cn } from '@/lib/utils'
+import { Pencil, Plus, Trash2 } from 'lucide-react'
 
 type Props = { dados: DadosApp; mes: string; onMes: (m: string) => void }
+
+type LinhaProps = {
+  l: Lancamento
+  dados: DadosApp
+  onEditar: (l: Lancamento) => void
+  onExcluir: (l: Lancamento) => void
+}
+
+function LinhaTabela({ l, dados, onEditar, onExcluir }: LinhaProps) {
+  const cat = nomeCategoria(l, dados.categorias)
+  const parcela = textoParcela(l.parcela_num, l.parcela_total)
+  const totalCompra = valorTotalCompra(l)
+  return (
+    <tr className="border-t border-slate-100 align-top">
+      <td className="whitespace-nowrap py-2.5 pr-3 tabular-nums text-slate-600">
+        {rotuloData(diaDoConsumo(l))}
+      </td>
+      <td className="min-w-[12rem] py-2.5 pr-3">
+        <span className="text-sm font-medium text-slate-900">{l.descricao || cat.nome}</span>
+        {!l.pago && (
+          <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700">
+            previsto
+          </span>
+        )}
+        {l.tags && (
+          <span className="block truncate text-xs text-slate-400">
+            {l.tags
+              .split(',')
+              .map((t) => '#' + t.trim())
+              .join(' ')}
+          </span>
+        )}
+      </td>
+      <td className="whitespace-nowrap py-2.5 pr-3 text-sm text-slate-600">
+        <span aria-hidden="true" className="mr-1">
+          {cat.icone}
+        </span>
+        {cat.nome}
+      </td>
+      <td className="whitespace-nowrap py-2.5 pr-3 text-sm text-slate-600">
+        {nomeDestino(l, dados.contas, dados.cartoes)}
+        {l.cartao_id && (
+          <span className="block text-xs text-slate-400">fatura {rotuloMes(mesFatura(l))}</span>
+        )}
+      </td>
+      <td className="whitespace-nowrap py-2.5 pr-3 text-sm tabular-nums text-slate-600">
+        {parcela ? (
+          parcela
+        ) : (
+          <span className="text-slate-300" aria-label="compra à vista">
+            —
+          </span>
+        )}
+      </td>
+      <td className="whitespace-nowrap py-2.5 pr-3 text-right text-sm tabular-nums text-slate-600">
+        {totalCompra > 0 ? (
+          moeda(totalCompra)
+        ) : (
+          <span className="text-slate-300" aria-label="sem valor total">
+            —
+          </span>
+        )}
+      </td>
+      <td
+        className={cn(
+          'whitespace-nowrap py-2.5 pr-1 text-right text-sm font-semibold tabular-nums',
+          l.tipo === 'receita' ? 'text-emerald-600' : 'text-rose-600',
+        )}
+      >
+        {l.tipo === 'receita' ? '+' : '−'} {moeda(l.valor)}
+      </td>
+      <td className="whitespace-nowrap py-1.5 pl-1">
+        <div className="flex justify-end gap-0.5">
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-8"
+            aria-label={`Editar ${l.descricao || cat.nome}`}
+            onClick={() => onEditar(l)}
+          >
+            <Pencil aria-hidden="true" className="size-4 text-slate-400" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-8"
+            aria-label={`Excluir ${l.descricao || cat.nome}`}
+            onClick={() => onExcluir(l)}
+          >
+            <Trash2 aria-hidden="true" className="size-4 text-slate-400" />
+          </Button>
+        </div>
+      </td>
+    </tr>
+  )
+}
+
+function Tabela({
+  lista,
+  vazio,
+  dados,
+  onEditar,
+  onExcluir,
+}: {
+  lista: Lancamento[]
+  vazio: string
+  dados: DadosApp
+  onEditar: (l: Lancamento) => void
+  onExcluir: (l: Lancamento) => void
+}) {
+  if (lista.length === 0) {
+    return <p className="py-6 text-center text-sm text-slate-500">{vazio}</p>
+  }
+  return (
+    <div className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
+      <table className="w-full min-w-[52rem] border-collapse text-left">
+        <thead>
+          <tr className="text-xs font-medium text-slate-500">
+            <th scope="col" className="py-1.5 pr-3 font-medium">
+              Data do consumo
+            </th>
+            <th scope="col" className="py-1.5 pr-3 font-medium">
+              Descrição
+            </th>
+            <th scope="col" className="py-1.5 pr-3 font-medium">
+              Categoria
+            </th>
+            <th scope="col" className="py-1.5 pr-3 font-medium">
+              Conta ou cartão
+            </th>
+            <th scope="col" className="py-1.5 pr-3 font-medium">
+              Parcela
+            </th>
+            <th scope="col" className="py-1.5 pr-3 text-right font-medium">
+              Valor total
+            </th>
+            <th scope="col" className="py-1.5 pr-1 text-right font-medium">
+              Valor
+            </th>
+            <th scope="col" className="py-1.5 pl-1 text-right font-medium">
+              <span className="sr-only">Ações</span>
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {lista.map((l) => (
+            <LinhaTabela key={l.id} l={l} dados={dados} onEditar={onEditar} onExcluir={onExcluir} />
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
 
 export default function Lancamentos({ dados, mes, onMes }: Props) {
   const { lancamentos, categorias, contas, cartoes, recarregar } = dados
@@ -105,7 +269,7 @@ export default function Lancamentos({ dados, mes, onMes }: Props) {
       <Card className="p-4">
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
           <div className="space-y-1.5">
-            <Label htmlFor="f-mes">Mês</Label>
+            <Label htmlFor="f-mes">Mês (competência)</Label>
             <div className="flex gap-1">
               <Select
                 value={somenteMes ? mes : 'todos'}
@@ -117,7 +281,7 @@ export default function Lancamentos({ dados, mes, onMes }: Props) {
                   }
                 }}
               >
-                <SelectTrigger id="f-mes" aria-label="Filtrar por mês">
+                <SelectTrigger id="f-mes" aria-label="Filtrar por mês de competência">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -195,6 +359,10 @@ export default function Lancamentos({ dados, mes, onMes }: Props) {
             />
           </div>
         </div>
+        <p className="mt-3 text-xs text-slate-500">
+          O mês do filtro é o da <strong>competência</strong> (a fatura em que o lançamento cai). O
+          dia real da compra aparece na coluna “Data do consumo”.
+        </p>
       </Card>
 
       <Card>
@@ -202,53 +370,31 @@ export default function Lancamentos({ dados, mes, onMes }: Props) {
           <h2 className="mb-1 text-sm font-semibold text-slate-700">
             Efetivados <span className="font-normal text-slate-400">({efetivados.length})</span>
           </h2>
-          {efetivados.length === 0 ? (
-            <p className="py-6 text-center text-sm text-slate-500">
-              Nenhum lançamento efetivado com esses filtros.
-            </p>
-          ) : (
-            <ul role="list" className="divide-y divide-slate-100">
-              {efetivados.map((l) => (
-                <LinhaLancamento
-                  key={l.id}
-                  l={l}
-                  categorias={categorias}
-                  contas={contas}
-                  cartoes={cartoes}
-                  onEditar={(x) => {
-                    setEditando(x)
-                    setModal(true)
-                  }}
-                  onExcluir={setExcluir}
-                />
-              ))}
-            </ul>
-          )}
+          <Tabela
+            lista={efetivados}
+            vazio="Nenhum lançamento efetivado com esses filtros."
+            dados={dados}
+            onEditar={(x) => {
+              setEditando(x)
+              setModal(true)
+            }}
+            onExcluir={setExcluir}
+          />
 
           <h2 className="mb-1 mt-6 text-sm font-semibold text-slate-700">
             Previstos / futuros{' '}
             <span className="font-normal text-slate-400">({previstos.length})</span>
           </h2>
-          {previstos.length === 0 ? (
-            <p className="py-4 text-center text-sm text-slate-500">Nenhum lançamento previsto.</p>
-          ) : (
-            <ul role="list" className="divide-y divide-slate-100">
-              {previstos.map((l) => (
-                <LinhaLancamento
-                  key={l.id}
-                  l={l}
-                  categorias={categorias}
-                  contas={contas}
-                  cartoes={cartoes}
-                  onEditar={(x) => {
-                    setEditando(x)
-                    setModal(true)
-                  }}
-                  onExcluir={setExcluir}
-                />
-              ))}
-            </ul>
-          )}
+          <Tabela
+            lista={previstos}
+            vazio="Nenhum lançamento previsto."
+            dados={dados}
+            onEditar={(x) => {
+              setEditando(x)
+              setModal(true)
+            }}
+            onExcluir={setExcluir}
+          />
         </CardContent>
       </Card>
 

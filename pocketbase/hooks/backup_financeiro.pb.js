@@ -25,18 +25,48 @@ routerAdd('GET', '/backend/v1/whatsapp/exportar', (e) => {
   } catch (_) {
     recebida = ''
   }
-  if (!chave || recebida !== chave) {
+  // Duas chaves aceitas, por motivo medido em 08/12: o backup é operado também
+  // pelo n8n, que já usa x-api-key (API_N8N_KEY) nas outras rotas. A chave do
+  // webhook continua sendo a principal. Nenhuma das duas aparece no código:
+  // vêm de secret, lidas por nome.
+  var chaveN8n = ''
+  try {
+    chaveN8n = $os.getenv('API_N8N_KEY') || ''
+  } catch (_) {
+    chaveN8n = ''
+  }
+  var recebidaN8n = ''
+  try {
+    recebidaN8n = e.request.header.get('x-api-key') || ''
+  } catch (_) {
+    recebidaN8n = ''
+  }
+  var autorizado = (chave && recebida === chave) || (chaveN8n && recebidaN8n === chaveN8n)
+  if (!autorizado) {
     return e.json(401, { ok: false, erro: 'nao autorizado' })
   }
 
   var q = e.request.url.query()
   var pagina = parseInt(q.get('pagina') || '1', 10)
   if (!pagina || pagina < 1) pagina = 1
-  var porPagina = 200
+  // porPagina configurável (padrão 200, teto 500). O limite fixo de 200 com a base
+  // inteira carregada em memória era o que estourava em 503.
+  var porPagina = parseInt(q.get('porPagina') || '200', 10)
+  if (!porPagina || porPagina < 1) porPagina = 200
+  if (porPagina > 500) porPagina = 500
 
+  // Contagem e página lidas no BANCO: carregar 100.000 registros para devolver
+  // 200 era o custo que derrubava a requisição.
+  var total = 0
+  try {
+    total = $app.countRecords('lancamentos_user')
+  } catch (errCont) {
+    return e.json(500, { ok: false, erro: 'contagem: ' + String(errCont) })
+  }
+  var ini = (pagina - 1) * porPagina
   var todos = []
   try {
-    todos = $app.findRecordsByFilter('lancamentos_user', '', 'created', 100000, 0)
+    todos = $app.findRecordsByFilter('lancamentos_user', '', 'created', porPagina, ini)
   } catch (err) {
     return e.json(500, { ok: false, erro: 'leitura: ' + String(err) })
   }
@@ -47,9 +77,8 @@ routerAdd('GET', '/backend/v1/whatsapp/exportar', (e) => {
     for (var u = 0; u < us.length; u++) emails[us[u].id] = us[u].getString('email')
   } catch (_) {}
 
-  var ini = (pagina - 1) * porPagina
   var itens = []
-  for (var i = ini; i < ini + porPagina && i < todos.length; i++) {
+  for (var i = 0; i < todos.length; i++) {
     var r = todos[i]
     var uid = r.getString('user_id')
     itens.push({
@@ -120,9 +149,10 @@ routerAdd('GET', '/backend/v1/whatsapp/exportar', (e) => {
 
   return e.json(200, {
     ok: true,
-    total: todos.length,
+    total: total,
     pagina: pagina,
     porPagina: porPagina,
+    tem_mais: ini + todos.length < total,
     itens: itens,
     catalogo: extra,
   })

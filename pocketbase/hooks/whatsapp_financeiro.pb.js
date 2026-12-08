@@ -43,6 +43,34 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
   var dataIso = function (a, m, d) {
     return a + '-' + pad2(m) + '-' + pad2(d) + ' 12:00:00.000Z'
   }
+  // Dia de fechamento do cartão (0 = não cadastrado). Lido na hora da gravação:
+  // o dono pode ter corrigido o fechamento entre o rascunho e o "ok".
+  var fechamentoDe = function (cartaoId) {
+    if (!cartaoId) return 0
+    try {
+      var c = $app.findRecordById('cartoes_fatura', cartaoId)
+      return c.getInt('dia_fechamento') || 0
+    } catch (_) {
+      return 0
+    }
+  }
+  // Competência (regra do dono, 08/12/2026): `data` é o 1º dia do mês da
+  // fatura; compra feita depois do fechamento cai no mês seguinte.
+  var competenciaIso = function (dataConsumo, fechamento) {
+    var s = String(dataConsumo)
+    var ano = parseInt(s.slice(0, 4), 10)
+    var mes = parseInt(s.slice(5, 7), 10)
+    var dia = parseInt(s.slice(8, 10), 10)
+    if (!ano || !mes || !dia) return s
+    if (fechamento >= 1 && dia > fechamento) {
+      mes += 1
+      if (mes > 12) {
+        mes = 1
+        ano += 1
+      }
+    }
+    return ano + '-' + pad2(mes) + '-01 12:00:00.000Z'
+  }
   // 41 -> "R$ 41,00"; 1234567.5 -> "R$ 1.234.567,50"
   var brl = function (v) {
     var n = Math.round(Number(v) * 100) / 100
@@ -919,7 +947,28 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
         var reg = new Record($app.findCollectionByNameOrId('lancamentos_user'))
         reg.set('user_id', uid)
         var mr = it.m || []
+        // Competência = mês da fatura. O dia real da compra da parcela é o
+        // fechamento do cartão dessa fatura (o item traz o mês, não o dia).
         reg.set('data', String(mr[0]) + '-' + pad2(mr[1]) + '-01 12:00:00.000Z')
+        try {
+          reg.set('data_consumo', String(mr[0]) + '-' + pad2(mr[1]) + '-01 12:00:00.000Z')
+        } catch (_) {}
+        // "3/10" -> parcela_num 3, parcela_total 10, texto e valor cheio.
+        var pNum = 0
+        var pTot = 0
+        var mp = String(it.p || '').match(/(\d{1,3})\s*\/\s*(\d{1,3})/)
+        if (mp) {
+          pNum = parseInt(mp[1], 10) || 0
+          pTot = parseInt(mp[2], 10) || 0
+        }
+        if (pNum > 0 && pTot >= pNum) {
+          reg.set('parcela_num', pNum)
+          reg.set('parcela_total', pTot)
+          reg.set('parcela_texto', pNum + ' de ' + pTot)
+          if (pTot > 1 && it.v > 0) {
+            reg.set('valor_total_compra', Math.round(pTot * it.v * 100) / 100)
+          }
+        }
         reg.set('valor', it.v)
         reg.set('tipo', it.v < 0 ? 'receita' : 'despesa')
         reg.set('descricao', String(it.d).slice(0, 140))
@@ -1000,7 +1049,11 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
       }
       var regOk = new Record($app.findCollectionByNameOrId('lancamentos_user'))
       regOk.set('user_id', uid)
-      regOk.set('data', drOk.d)
+      // `data` é o 1º dia do mês da COMPETÊNCIA; o dia real fica em data_consumo.
+      regOk.set('data', competenciaIso(drOk.d, fechamentoDe(drOk.cr)))
+      try {
+        regOk.set('data_consumo', drOk.d)
+      } catch (_) {}
       regOk.set('valor', drOk.v)
       regOk.set('tipo', drOk.t)
       regOk.set('descricao', drOk.ds)

@@ -1,0 +1,9 @@
+  return e.json(200, {
+    ok: true,
+    total: total,
+    pagina: pagina,
+    porPagina: porPagina,
+    tem_mais: ini + todos.length < total,
+    itens: itens,
+    catalogo: extra,
+  })

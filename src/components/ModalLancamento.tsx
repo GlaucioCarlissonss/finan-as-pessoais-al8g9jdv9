@@ -1,4 +1,14 @@
-/* Modal de criar/editar lançamento (receita ou despesa). */
+/* Modal de criar/editar lançamento (receita ou despesa).
+ *
+ * Regra de competência (pedido do dono, 08/12/2026): a pessoa informa o DIA DA
+ * COMPRA. O mês do lançamento é calculado: até o fechamento do cartão fica no
+ * mês da compra, depois dele cai no mês seguinte. O modal mostra a competência
+ * calculada — calcular e não mostrar faria o lançamento "sumir" do mês em que a
+ * pessoa o procurou.
+ *
+ * Compra parcelada: N de M e o valor TOTAL da compra. O total é derivado
+ * (parcela × quantidade) quando a pessoa não digita outro.
+ */
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import {
   criarLancamento,
@@ -8,7 +18,8 @@ import {
   type Conta,
   type Lancamento,
 } from '@/lib/dados'
-import { hoje } from '@/lib/format'
+import { hoje, nomeMes } from '@/lib/format'
+import { competenciaDaParcela, dataDaCompetencia, diaDoConsumo } from '@/lib/competencia'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -43,7 +54,9 @@ type Props = {
   onSalvo?: () => void
 }
 
-type Erros = Partial<Record<'descricao' | 'valor' | 'data' | 'destino', string>>
+type Erros = Partial<Record<'descricao' | 'valor' | 'data' | 'destino' | 'parcela', string>>
+
+const numeroBr = (v: string) => Number(v.replace(/\./g, '').replace(',', '.'))
 
 export function ModalLancamento({
   aberto,
@@ -59,11 +72,14 @@ export function ModalLancamento({
   const [tipo, setTipo] = useState<'receita' | 'despesa'>('despesa')
   const [descricao, setDescricao] = useState('')
   const [valor, setValor] = useState('')
-  const [data, setData] = useState(hoje())
+  const [dataConsumo, setDataConsumo] = useState(hoje())
   const [categoriaId, setCategoriaId] = useState('')
   const [destino, setDestino] = useState('') // 'conta:<id>' | 'cartao:<id>'
   const [tags, setTags] = useState('')
   const [pago, setPago] = useState(true)
+  const [parcelaNum, setParcelaNum] = useState('')
+  const [parcelaTotal, setParcelaTotal] = useState('')
+  const [valorTotal, setValorTotal] = useState('')
   const [anexo, setAnexo] = useState<File | null>(null) // arquivo escolhido (novo)
   const [removerAnexo, setRemoverAnexo] = useState(false) // remove o arquivo salvo
   const [erros, setErros] = useState<Erros>({})
@@ -78,6 +94,22 @@ export function ModalLancamento({
     [categorias, tipo],
   )
 
+  const cartaoEscolhido = destino.startsWith('cartao:')
+    ? cartoes.find((c) => c.id === destino.slice(7))
+    : undefined
+
+  /* Competência que este lançamento vai ter. É a MESMA função que a migração
+     usa — uma regra só, não duas. */
+  const competencia = useMemo(() => {
+    if (!dataConsumo) return ''
+    return dataDaCompetencia(dataConsumo, cartaoEscolhido?.dia_fechamento ? cartaoEscolhido : null)
+  }, [dataConsumo, cartaoEscolhido])
+
+  const nNum = Number(parcelaNum) || 0
+  const nTotal = Number(parcelaTotal) || 0
+  const valorNum = numeroBr(valor) || 0
+  const totalDerivado = nTotal > 1 && valorNum > 0 ? Math.round(valorNum * nTotal * 100) / 100 : 0
+
   useEffect(() => {
     if (!aberto) return
     setErros({})
@@ -85,7 +117,7 @@ export function ModalLancamento({
       setTipo(original.tipo)
       setDescricao(original.descricao || '')
       setValor(String(original.valor))
-      setData(original.data)
+      setDataConsumo(diaDoConsumo(original))
       setCategoriaId(original.categoria_id || '')
       setDestino(
         original.cartao_id
@@ -96,17 +128,23 @@ export function ModalLancamento({
       )
       setTags(original.tags || '')
       setPago(original.pago)
+      setParcelaNum(original.parcela_num ? String(original.parcela_num) : '')
+      setParcelaTotal(original.parcela_total ? String(original.parcela_total) : '')
+      setValorTotal(original.valor_total_compra ? String(original.valor_total_compra) : '')
       setAnexo(null)
       setRemoverAnexo(false)
     } else {
       setTipo(tipoInicial || 'despesa')
       setDescricao('')
       setValor('')
-      setData(hoje())
+      setDataConsumo(hoje())
       setCategoriaId('')
       setDestino(contas[0] ? `conta:${contas[0].id}` : cartoes[0] ? `cartao:${cartoes[0].id}` : '')
       setTags('')
       setPago(true)
+      setParcelaNum('')
+      setParcelaTotal('')
+      setValorTotal('')
       setAnexo(null)
       setRemoverAnexo(false)
     }
@@ -115,10 +153,14 @@ export function ModalLancamento({
   function validar(): boolean {
     const e: Erros = {}
     if (!descricao.trim()) e.descricao = 'Informe uma descrição.'
-    const v = Number(valor.replace(',', '.'))
+    const v = numeroBr(valor)
     if (!valor.trim() || !Number.isFinite(v) || v <= 0) e.valor = 'Informe um valor maior que zero.'
-    if (!data) e.data = 'Informe a data.'
+    if (!dataConsumo) e.data = 'Informe o dia da compra.'
     if (!destino) e.destino = 'Escolha uma conta ou cartão.'
+    if (nNum > 0 && nTotal > 0 && nNum > nTotal)
+      e.parcela = 'A parcela não pode ser maior que o total.'
+    if (nNum > 0 !== nTotal > 0)
+      e.parcela = 'Preencha a parcela e o total, ou deixe os dois vazios.'
     setErros(e)
     return Object.keys(e).length === 0
   }
@@ -129,17 +171,40 @@ export function ModalLancamento({
     if (!validar()) return
     setSalvando(true)
     const ehCartao = destino.startsWith('cartao:')
+    const cartaoId = ehCartao ? destino.slice(7) : ''
+    const cartaoDoDestino = ehCartao ? cartoes.find((c) => c.id === cartaoId) : undefined
+
+    /* Mês de competência: calculado aqui de novo, com o cartão já resolvido —
+       o `competencia` do render pode ter sido calculado antes de a pessoa
+       trocar o destino. */
+    const data = dataDaCompetencia(
+      dataConsumo,
+      cartaoDoDestino?.dia_fechamento ? cartaoDoDestino : null,
+    )
+
+    /* Parcela N de M numa fatura futura: se a pessoa informar o mês pelo dia
+       da compra, a competência é a da compra; a parcela desloca a fatura em
+       (N - parcela atual). Aqui não há "parcela atual" separada: o dia da
+       compra é da parcela, então a competência segue a própria compra. */
+    let total = valorTotal.trim() ? numeroBr(valorTotal) : 0
+    if (!total && nTotal > 1) total = Math.round(valorNum * nTotal * 100) / 100
+
     const dados = {
       data,
+      data_consumo: dataConsumo,
       descricao: descricao.trim(),
-      valor: Number(valor.replace(',', '.')),
+      valor: numeroBr(valor),
       tipo,
       categoria_id: categoriaId,
       conta_id: ehCartao ? '' : destino.slice(6),
-      cartao_id: ehCartao ? destino.slice(7) : '',
+      cartao_id: cartaoId,
       pago,
       tags: tags.trim(),
-      observacao: '',
+      observacao: original?.observacao || '',
+      parcela_num: nNum || undefined,
+      parcela_total: nTotal || undefined,
+      parcela_texto: nNum && nTotal ? `${nNum} de ${nTotal}` : '',
+      valor_total_compra: total || undefined,
       // arquivo novo vence; sem arquivo novo, "remover" limpa o salvo
       anexo: anexo ?? (removerAnexo ? null : undefined),
       anexo_url: anexo || removerAnexo ? '' : undefined,
@@ -155,6 +220,8 @@ export function ModalLancamento({
       setSalvando(false)
     }
   }
+
+  const competenciaExibida = competencia ? `${nomeMes(competencia)}` : 'informe o dia da compra'
 
   return (
     <Dialog open={aberto} onOpenChange={onAberto}>
@@ -212,7 +279,7 @@ export function ModalLancamento({
 
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
-              <Label htmlFor="l-valor">Valor (R$)</Label>
+              <Label htmlFor="l-valor">Valor da parcela (R$)</Label>
               <Input
                 id="l-valor"
                 inputMode="decimal"
@@ -225,12 +292,12 @@ export function ModalLancamento({
               {erros.valor && <p className="text-xs font-medium text-red-600">{erros.valor}</p>}
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="l-data">Data</Label>
+              <Label htmlFor="l-data">Dia da compra</Label>
               <Input
                 id="l-data"
                 type="date"
-                value={data}
-                onChange={(e) => setData(e.target.value)}
+                value={dataConsumo}
+                onChange={(e) => setDataConsumo(e.target.value)}
                 aria-invalid={Boolean(erros.data)}
                 required
               />
@@ -288,10 +355,74 @@ export function ModalLancamento({
               </SelectContent>
             </Select>
             {erros.destino && <p className="text-xs font-medium text-red-600">{erros.destino}</p>}
-            <p className="text-xs text-slate-500">
-              Gastos no cartão entram na fatura do mês de vencimento do cartão.
+          </div>
+
+          {/* Competência calculada: a pessoa vê em que mês o lançamento cai. */}
+          <div className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2.5 text-sm">
+            <p className="font-medium text-sky-900">
+              Cai em: <strong>{competenciaExibida}</strong>
+            </p>
+            <p className="mt-0.5 text-xs text-sky-800">
+              {cartaoEscolhido
+                ? `Fechamento do ${cartaoEscolhido.nome} no dia ${cartaoEscolhido.dia_fechamento || '—'}. Compra depois do fechamento entra na fatura seguinte.`
+                : tipo === 'despesa'
+                  ? 'Sem cartão escolhido: o lançamento fica no mês da compra.'
+                  : 'Receita fica no mês em que o dinheiro entrou.'}
             </p>
           </div>
+
+          <div className="grid grid-cols-3 gap-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="l-pnum">Parcela</Label>
+              <Input
+                id="l-pnum"
+                inputMode="numeric"
+                value={parcelaNum}
+                onChange={(e) => setParcelaNum(e.target.value.replace(/\D/g, ''))}
+                placeholder="3"
+                aria-invalid={Boolean(erros.parcela)}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="l-ptot">de</Label>
+              <Input
+                id="l-ptot"
+                inputMode="numeric"
+                value={parcelaTotal}
+                onChange={(e) => setParcelaTotal(e.target.value.replace(/\D/g, ''))}
+                placeholder="10"
+                aria-invalid={Boolean(erros.parcela)}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="l-vtotal">Total (R$)</Label>
+              <Input
+                id="l-vtotal"
+                inputMode="decimal"
+                value={valorTotal}
+                onChange={(e) => setValorTotal(e.target.value.replace(/[^\d.,]/g, ''))}
+                placeholder={totalDerivado ? totalDerivado.toFixed(2).replace('.', ',') : '0,00'}
+              />
+            </div>
+          </div>
+          {erros.parcela && <p className="text-xs font-medium text-red-600">{erros.parcela}</p>}
+          {nTotal > 1 && nNum > 0 && competencia && (
+            <p className="text-xs text-slate-500">
+              Esta é a parcela {nNum} de {nTotal}. A fatura desta parcela é{' '}
+              <strong>{nomeMes(competenciaDaParcela(competencia, nNum, nNum))}</strong>
+              {totalDerivado > 0 && (
+                <>
+                  {' '}
+                  · total da compra{' '}
+                  {totalDerivado.toLocaleString('pt-BR', {
+                    style: 'currency',
+                    currency: 'BRL',
+                  })}
+                </>
+              )}
+              .
+            </p>
+          )}
 
           <div className="space-y-1.5">
             <Label htmlFor="l-tags">Tags (opcional)</Label>

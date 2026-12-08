@@ -40,6 +40,7 @@ export type Cartao = {
 export type Lancamento = {
   id: string
   data: string // 'YYYY-MM-DD'
+  data_consumo?: string // 'YYYY-MM-DD' — dia real da compra (cartão)
   descricao: string
   valor: number
   tipo: 'receita' | 'despesa'
@@ -51,6 +52,10 @@ export type Lancamento = {
   observacao: string
   anexo?: string // nome do arquivo (upload pelo app)
   anexo_url?: string // URL externa (ex.: N8N)
+  parcela_num?: number
+  parcela_total?: number
+  parcela_texto?: string // "3 de 10"
+  valor_total_compra?: number
   expand?: {
     categoria_id?: Categoria
     conta_id?: Conta
@@ -124,6 +129,7 @@ export async function remover(colecao: ColecaoDado, id: string): Promise<void> {
 
 export type DadosLancamento = {
   data: string
+  data_consumo?: string
   descricao: string
   valor: number
   tipo: 'receita' | 'despesa'
@@ -133,6 +139,10 @@ export type DadosLancamento = {
   pago: boolean
   tags?: string
   observacao?: string
+  parcela_num?: number
+  parcela_total?: number
+  parcela_texto?: string
+  valor_total_compra?: number
   anexo?: File | null // File = enviar arquivo; null = remover; undefined = não mexer
   anexo_url?: string // '' = remover a URL externa; undefined = não mexer
 }
@@ -145,6 +155,9 @@ function corpoLancamento(d: DadosLancamento) {
     categoria_id: d.categoria_id || '',
     conta_id: d.conta_id || '',
     cartao_id: d.cartao_id || '',
+  }
+  if (d.data_consumo !== undefined) {
+    base.data_consumo = d.data_consumo ? paraPocketDate(d.data_consumo) : ''
   }
   delete base.anexo
   delete base.anexo_url
@@ -195,7 +208,10 @@ export async function listarLancamentos(): Promise<Lancamento[]> {
     sort: '-data,created',
     expand: 'categoria_id,conta_id,cartao_id',
   })
-  for (const l of lista) l.data = dePocketDate(l.data)
+  for (const l of lista) {
+    l.data = dePocketDate(l.data)
+    if (l.data_consumo) l.data_consumo = dePocketDate(l.data_consumo)
+  }
   return lista
 }
 
