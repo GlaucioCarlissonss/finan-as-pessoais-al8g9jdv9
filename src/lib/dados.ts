@@ -56,6 +56,8 @@ export type Lancamento = {
   parcela_total?: number
   parcela_texto?: string // "3 de 10"
   valor_total_compra?: number
+  /** Id da compra parcelada a que esta parcela pertence ('' = sem grupo). */
+  grupo_parcela?: string
   expand?: {
     categoria_id?: Categoria
     conta_id?: Conta
@@ -143,6 +145,7 @@ export type DadosLancamento = {
   parcela_total?: number
   parcela_texto?: string
   valor_total_compra?: number
+  grupo_parcela?: string
   anexo?: File | null // File = enviar arquivo; null = remover; undefined = não mexer
   anexo_url?: string // '' = remover a URL externa; undefined = não mexer
 }
@@ -192,6 +195,46 @@ export async function atualizarLancamento(id: string, d: DadosLancamento) {
     id,
     corpoLancamento(d) as Record<string, unknown>,
   )
+}
+
+/**
+ * Atualiza VÁRIAS parcelas de uma vez (alcance da edição de parcelado).
+ *
+ * Vai pelo PocketBase em série, não em paralelo: escritas concorrentes na mesma
+ * coleção disputam o banco e a segunda pode cair com "database is locked", e
+ * aqui a ordem importa (a mensagem de retorno diz quantas entraram).
+ * Devolve quantas foram gravadas e as falhas, para a tela não dizer "salvo"
+ * quando metade não entrou.
+ */
+export async function atualizarParcelas(
+  ids: string[],
+  dados: Partial<DadosLancamento>,
+): Promise<{ gravadas: number; falhas: string[] }> {
+  /* Corpo PARCIAL de verdade: só os campos recebidos. Passar pelo
+     `corpoLancamento` aqui zeraria conta_id/cartao_id/categoria_id não enviados
+     (ele preenche '' nos vazios, o que serve ao create e destrói no update de
+     um campo só). */
+  const parcial: Record<string, unknown> = {}
+  for (const [k, v] of Object.entries(dados)) {
+    if (k === 'anexo' || k === 'anexo_url') continue
+    if (v === undefined) continue
+    if (k === 'data') {
+      parcial.data = paraPocketDate(String(v))
+      continue
+    }
+    parcial[k] = v
+  }
+  let gravadas = 0
+  const falhas: string[] = []
+  for (const id of ids) {
+    try {
+      await pb.collection('lancamentos_user').update(id, parcial)
+      gravadas += 1
+    } catch (err) {
+      falhas.push(String((err as Error)?.message || err).slice(0, 120))
+    }
+  }
+  return { gravadas, falhas }
 }
 
 /** URL para abrir o anexo de um lançamento ('' quando não tem). */

@@ -102,6 +102,7 @@ function AppInterno() {
         contas={dados.contas}
         cartoes={dados.cartoes}
         original={editando}
+        lancamentos={dados.lancamentos}
         onSalvo={dados.recarregar}
       />
       <Toaster />

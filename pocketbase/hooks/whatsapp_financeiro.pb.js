@@ -942,6 +942,25 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
       var gravados = 0
       var falhasLote = 0
       var abertura = 'wa:' + idMsg + '#'
+      // Código da compra (pedido do dono, 08/12): a leitura de UMA fatura
+      // grava a parcela do mês e as futuras da mesma compra. A mensagem + o total
+      // de parcelas + a descrição identificam a compra sem confundir duas
+      // compras iguais de meses diferentes da mesma fatura.
+      var chaveDoGrupo = function (item) {
+        var mp2 = String(item.p || '').match(/(\d{1,3})\s*\/\s*(\d{1,3})/)
+        var tot = mp2 ? parseInt(mp2[2], 10) || 0 : 0
+        if (tot <= 1) return ''
+        return (
+          'fat:' +
+          idMsg +
+          ':' +
+          tot +
+          ':' +
+          String(item.d || '')
+            .toLowerCase()
+            .slice(0, 24)
+        ).slice(0, 60)
+      }
       for (var iF = 0; iF < itens.length; iF++) {
         var it = itens[iF]
         var reg = new Record($app.findCollectionByNameOrId('lancamentos_user'))
@@ -975,6 +994,12 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
         reg.set('pago', it.j ? false : true)
         reg.set('chave_externa', abertura + iF)
         reg.set('fonte', 'fatura')
+        var gFat = chaveDoGrupo(it)
+        if (gFat) {
+          try {
+            reg.set('grupo_parcela', gFat)
+          } catch (_) {}
+        }
         var obs = 'Fatura ' + pad2(drFat.fatura.mes) + '/' + drFat.fatura.ano
         if (it.p) obs += ' · parcela ' + it.p
         if (it.j) obs += ' · projeção'

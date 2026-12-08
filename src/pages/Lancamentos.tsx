@@ -407,6 +407,7 @@ export default function Lancamentos({ dados, mes, onMes }: Props) {
         contas={contas}
         cartoes={cartoes}
         original={editando}
+        lancamentos={lancamentos}
         onSalvo={recarregar}
       />
 
