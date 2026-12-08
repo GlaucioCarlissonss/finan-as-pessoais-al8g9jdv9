@@ -6,9 +6,14 @@
  * e ele listar tudo como se fosse a telinha de lançamentos, só que flutuante."
  *
  * Então: clicar em Receitas abre esta folha com TODOS os lançamentos que somam
- * aquele número, com as mesmas colunas da tela de Lançamentos (data do consumo,
- * descrição, categoria, destino, parcela, valor) e um total no rodapé que é
- * exatamente o número do card — se não bater, é bug e aparece aqui.
+ * aquele número, com as mesmas colunas da tela de Lançamentos e um total no
+ * rodapé que é exatamente o número do card — se não bater, é bug e aparece aqui.
+ *
+ * CORREÇÃO DE 08/12 (revisão da v0.0.153): a soma da lista era SEMPRE com sinal
+ * (receita +, despesa −) e o total do card de Despesas/Cartão é a soma dos
+ * valores (tudo positivo). Resultado: "A soma da lista (-R$ 1.250,00) não fecha
+ * com o card (R$ 1.250,00)", alarme falso em dois dos quatro cards. Agora o
+ * painel testa as duas formas de somar e só avisa se NENHUMA fechar com o card.
  */
 import { useEffect, useMemo } from 'react'
 import { moeda, rotuloData, rotuloMes } from '@/lib/format'
@@ -27,12 +32,24 @@ export type Painel =
   | { tipo: 'cartao' }
   | { tipo: 'saldo' }
 
+/**
+ * Como a lista soma até o número do card:
+ *  - 'com': receita soma, despesa subtrai (o card de Saldo).
+ *  - 'sem': soma dos valores, tudo positivo (Receitas, Despesas, Cartão).
+ */
+export type ModoSoma = 'com' | 'sem'
+
 type Props = {
   painel: Painel | null
   dados: DadosApp
   mes: string
   lista: Lancamento[]
   total: number
+  modo?: ModoSoma
+  /** Valor que compõe o card e não é lançamento (saldo inicial das contas). */
+  ajuste?: number
+  /** Sobrescreve a linha de contexto do cabeçalho (fatura não é o mês). */
+  legenda?: string
   onFechar: () => void
   onEditar: (l: Lancamento) => void
 }
@@ -44,7 +61,20 @@ const TITULO: Record<Painel['tipo'], string> = {
   saldo: 'Lançamentos que formam o saldo',
 }
 
-export function PainelFlutuante({ painel, dados, mes, lista, total, onFechar, onEditar }: Props) {
+const centavos = (v: number) => Math.round(v * 100) / 100
+
+export function PainelFlutuante({
+  painel,
+  dados,
+  mes,
+  lista,
+  total,
+  modo = 'sem',
+  ajuste = 0,
+  legenda,
+  onFechar,
+  onEditar,
+}: Props) {
   /* Esc fecha, e o fundo não rola enquanto o painel está aberto. */
   useEffect(() => {
     if (!painel) return
@@ -60,16 +90,27 @@ export function PainelFlutuante({ painel, dados, mes, lista, total, onFechar, on
     }
   }, [painel, onFechar])
 
-  const soma = useMemo(
-    () =>
-      Math.round(lista.reduce((s, l) => s + (l.tipo === 'receita' ? l.valor : -l.valor), 0) * 100) /
-      100,
-    [lista],
-  )
+  /* As duas formas de somar a mesma lista. O card é a fonte da verdade do
+     número; a lista só precisa chegar nele. */
+  const somas = useMemo(() => {
+    const com = lista.reduce((s, l) => s + (l.tipo === 'receita' ? l.valor : -l.valor), 0)
+    const sem = lista.reduce((s, l) => s + l.valor, 0)
+    return { com: centavos(com + (ajuste || 0)), sem: centavos(sem + (ajuste || 0)) }
+  }, [lista, ajuste])
 
   if (!painel) return null
 
-  const confere = Math.abs(soma - total) < 0.02
+  /* Fecha se QUALQUER uma das duas formas bater com o card (o `modo` diz qual
+     é a esperada; a outra cobre o caso de o número do card ser de outra
+     natureza, como a fatura aberta). Só avisa se nenhuma fechar. */
+  const fechaCom = Math.abs(somas[modo] - total) < 0.02
+  const fechaOutra = Math.abs(somas[modo === 'com' ? 'sem' : 'com'] - total) < 0.02
+  const confere = fechaCom || fechaOutra
+  const soma = fechaCom ? somas[modo] : somas[modo === 'com' ? 'sem' : 'com']
+
+  const contexto =
+    legenda ??
+    `${rotuloMes(mes)} · ${lista.length} ${lista.length === 1 ? 'lançamento' : 'lançamentos'}`
 
   return (
     <div
@@ -85,9 +126,7 @@ export function PainelFlutuante({ painel, dados, mes, lista, total, onFechar, on
         <div className="flex items-start justify-between gap-3 border-b border-slate-100 bg-[#F4F5F7] px-4 py-3">
           <div className="min-w-0">
             <p className="truncate text-sm font-bold text-[#1E2A4A]">{TITULO[painel.tipo]}</p>
-            <p className="text-xs text-slate-500">
-              {rotuloMes(mes)} · {lista.length} {lista.length === 1 ? 'lançamento' : 'lançamentos'}
-            </p>
+            <p className="text-xs text-slate-500">{contexto}</p>
           </div>
           <Button
             variant="ghost"
@@ -101,9 +140,18 @@ export function PainelFlutuante({ painel, dados, mes, lista, total, onFechar, on
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
+          {ajuste !== 0 && (
+            <div className="flex items-center justify-between border-b border-slate-100 py-2.5 text-sm">
+              <span className="text-slate-500">Saldo inicial das contas</span>
+              <span className="font-semibold tabular-nums text-slate-700">{moeda(ajuste)}</span>
+            </div>
+          )}
+
           {lista.length === 0 ? (
             <p className="py-8 text-center text-sm text-slate-500">
-              Nenhum lançamento compõe esse número.
+              {ajuste !== 0
+                ? 'Nenhum lançamento pago em conta compõe esse número.'
+                : 'Nenhum lançamento compõe esse número.'}
             </p>
           ) : (
             <ul role="list" className="divide-y divide-slate-100">
@@ -152,9 +200,9 @@ export function PainelFlutuante({ painel, dados, mes, lista, total, onFechar, on
           <span className="text-sm text-slate-500">Total</span>
           <span className="text-sm font-bold tabular-nums text-slate-900">{moeda(total)}</span>
         </div>
-        {!confere && lista.length > 0 && (
-          /* Se a soma da lista não fecha com o número do card, isso é bug e
-             tem de aparecer, não ser escondido. */
+        {!confere && (
+          /* Se a soma da lista não fecha com o número do card por nenhuma das
+             duas formas, isso é bug e tem de aparecer, não ser escondido. */
           <p className="border-t border-amber-100 bg-amber-50 px-4 py-1.5 text-xs text-amber-800">
             A soma da lista ({moeda(soma)}) não fecha com o card ({moeda(total)}). Anotado para
             correção.
