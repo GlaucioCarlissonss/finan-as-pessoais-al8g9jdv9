@@ -1,91 +1,110 @@
 /// Operações do financeiro: EXPORTAR e IMPORTAR lançamentos.
 ///
-/// GET  /backend/v1/whatsapp/exportar?pagina=N   (apikey) — backup read-only
+/// GET  /backend/v1/whatsapp/exportar?pagina=N&porPagina=M   — backup read-only
 /// POST /backend/v1/whatsapp/importar            (apikey) — importa linhas
+///
+/// AUTORIZAÇÃO DO EXPORTAR (corrigido em 08/12/2026, pedido do dono):
+///   antes só aceitava o header `apikey` com o secret EVOLUTION_WEBHOOK_KEY, e
+///   quem chama de fora (o n8n, a conferência) recebia 401 sem saber por quê.
+///   Agora são três caminhos, cada um com escopo próprio:
+///     1. `apikey` = EVOLUTION_WEBHOOK_KEY  -> tudo (backup);
+///     2. `x-api-key` = API_N8N_KEY         -> tudo (mesma chave das outras rotas do n8n);
+///     3. sessão de usuário logado           -> SÓ os lançamentos dele.
+///   Nenhuma chave aparece no código: são lidas por nome do ambiente.
+///
+/// PAGINAÇÃO (defeito medido): a rota carregava a base INTEIRA em memória e
+/// devolvia 200 itens por página; com 600+ lançamentos isso passou a estourar
+/// em 503. Agora a contagem e a página são lidas no banco (`countRecords` +
+/// `findRecordsByFilter` com offset) e `porPagina` aceita até 500.
 ///
 /// A importação tem dois modos:
 ///   {"simular": true,  "linhas": [...]}  -> só valida e devolve o que faria
 ///   {"simular": false, "linhas": [...]}  -> grava as linhas válidas
-/// Sem "simular", o padrão é SIMULAR (nada é gravado). Nunca grava sem pedido
-/// explícito — foi assim que um teste meu virou lançamento real em 05/12.
-///
-/// Cada linha traz NOMES (não ids): categoria/conta/cartão são resolvidos para
-/// o id da conta do usuário dono. Linha com erro não derruba as outras: volta
-/// na resposta com o motivo.
+/// Sem "simular", o padrão é SIMULAR (nada é gravado).
 routerAdd('GET', '/backend/v1/whatsapp/exportar', (e) => {
-  var chave = ''
-  try {
-    chave = $os.getenv('EVOLUTION_WEBHOOK_KEY') || ''
-  } catch (_) {
-    chave = ''
+  var env = function (n) {
+    try {
+      return $os.getenv(n) || ''
+    } catch (_) {
+      return ''
+    }
   }
-  var recebida = ''
-  try {
-    recebida = e.request.header.get('apikey') || ''
-  } catch (_) {
-    recebida = ''
+  var header = function (n) {
+    try {
+      return e.request.header.get(n) || ''
+    } catch (_) {
+      return ''
+    }
   }
-  // Duas chaves aceitas, por motivo medido em 08/12: o backup é operado também
-  // pelo n8n, que já usa x-api-key (API_N8N_KEY) nas outras rotas. A chave do
-  // webhook continua sendo a principal. Nenhuma das duas aparece no código:
-  // vêm de secret, lidas por nome.
-  var chaveN8n = ''
+
+  var chaveWebhook = env('EVOLUTION_WEBHOOK_KEY')
+  var chaveN8n = env('API_N8N_KEY')
+  var porWebhook = chaveWebhook !== '' && header('apikey') === chaveWebhook
+  var porN8n = chaveN8n !== '' && header('x-api-key') === chaveN8n
+
+  // Sessão de usuário: escopo reduzido ao próprio dono dos lançamentos.
+  var usuarioSessao = ''
   try {
-    chaveN8n = $os.getenv('API_N8N_KEY') || ''
+    if (e.auth && e.auth.id) usuarioSessao = String(e.auth.id)
   } catch (_) {
-    chaveN8n = ''
+    usuarioSessao = ''
   }
-  var recebidaN8n = ''
-  try {
-    recebidaN8n = e.request.header.get('x-api-key') || ''
-  } catch (_) {
-    recebidaN8n = ''
-  }
-  var autorizado = (chave && recebida === chave) || (chaveN8n && recebidaN8n === chaveN8n)
-  if (!autorizado) {
-    return e.json(401, { ok: false, erro: 'nao autorizado' })
+
+  if (!porWebhook && !porN8n && usuarioSessao === '') {
+    return e.json(401, {
+      ok: false,
+      erro: 'nao autorizado',
+      como_autorizar:
+        'header apikey (EVOLUTION_WEBHOOK_KEY), header x-api-key (API_N8N_KEY) ou sessão do app',
+    })
   }
 
   var q = e.request.url.query()
   var pagina = parseInt(q.get('pagina') || '1', 10)
   if (!pagina || pagina < 1) pagina = 1
-  // porPagina configurável (padrão 200, teto 500). O limite fixo de 200 com a base
-  // inteira carregada em memória era o que estourava em 503.
   var porPagina = parseInt(q.get('porPagina') || '200', 10)
   if (!porPagina || porPagina < 1) porPagina = 200
   if (porPagina > 500) porPagina = 500
 
-  // Contagem e página lidas no BANCO: carregar 100.000 registros para devolver
-  // 200 era o custo que derrubava a requisição.
+  var filtro = usuarioSessao !== '' ? 'user_id = "' + usuarioSessao + '"' : ''
+
   var total = 0
   try {
-    total = $app.countRecords('lancamentos_user')
+    total =
+      filtro === ''
+        ? $app.countRecords('lancamentos_user')
+        : $app.countRecords('lancamentos_user', filtro)
   } catch (errCont) {
     return e.json(500, { ok: false, erro: 'contagem: ' + String(errCont) })
   }
+
   var ini = (pagina - 1) * porPagina
-  var todos = []
+  var pagina_ = []
   try {
-    todos = $app.findRecordsByFilter('lancamentos_user', '', 'created', porPagina, ini)
+    pagina_ =
+      filtro === ''
+        ? $app.findRecordsByFilter('lancamentos_user', '', 'created', porPagina, ini)
+        : $app.findRecordsByFilter('lancamentos_user', filtro, 'created', porPagina, ini)
   } catch (err) {
     return e.json(500, { ok: false, erro: 'leitura: ' + String(err) })
   }
 
   var emails = {}
   try {
-    var us = $app.findRecordsByFilter('users', '', 'created', 100, 0)
+    var us = $app.findRecordsByFilter('users', '', 'created', 200, 0)
     for (var u = 0; u < us.length; u++) emails[us[u].id] = us[u].getString('email')
   } catch (_) {}
 
   var itens = []
-  for (var i = 0; i < todos.length; i++) {
-    var r = todos[i]
+  for (var i = 0; i < pagina_.length; i++) {
+    var r = pagina_[i]
     var uid = r.getString('user_id')
     itens.push({
       id: r.id,
       user_id: uid,
       email: emails[uid] || '',
       data: r.getString('data'),
+      data_consumo: r.getString('data_consumo'),
       descricao: r.getString('descricao'),
       valor: r.getFloat('valor'),
       tipo: r.getString('tipo'),
@@ -107,8 +126,9 @@ routerAdd('GET', '/backend/v1/whatsapp/exportar', (e) => {
     })
   }
 
+  // Catálogo só na primeira página e só para quem vê a base inteira.
   var extra = {}
-  if (pagina === 1) {
+  if (pagina === 1 && usuarioSessao === '') {
     var contas = []
     try {
       var cs = $app.findRecordsByFilter('contas', '', 'created', 500, 0)
@@ -135,12 +155,13 @@ routerAdd('GET', '/backend/v1/whatsapp/exportar', (e) => {
     } catch (_) {}
     var cartoes = []
     try {
-      var ct = $app.findRecordsByFilter('cartoes', '', 'created', 500, 0)
+      var ct = $app.findRecordsByFilter('cartoes_fatura', '', 'created', 500, 0)
       for (var t = 0; t < ct.length; t++) {
         cartoes.push({
           id: ct[t].id,
           user_id: ct[t].getString('user_id'),
           nome: ct[t].getString('nome'),
+          final: ct[t].getString('final'),
         })
       }
     } catch (_) {}
@@ -152,7 +173,9 @@ routerAdd('GET', '/backend/v1/whatsapp/exportar', (e) => {
     total: total,
     pagina: pagina,
     porPagina: porPagina,
-    tem_mais: ini + todos.length < total,
+    paginas: Math.max(1, Math.ceil(total / porPagina)),
+    tem_mais: ini + itens.length < total,
+    escopo: usuarioSessao !== '' ? 'proprios' : 'completo',
     itens: itens,
     catalogo: extra,
   })
@@ -184,7 +207,6 @@ routerAdd('POST', '/backend/v1/whatsapp/importar', (e) => {
   } catch (_) {
     corpo = {}
   }
-  // Dono: o mapa da instância, ou o e-mail informado no corpo.
   var emailDono = String(corpo.email || '')
   if (!emailDono) {
     try {
@@ -209,9 +231,8 @@ routerAdd('POST', '/backend/v1/whatsapp/importar', (e) => {
   if (!linhas.length) {
     return e.json(400, { ok: false, erro: 'nenhuma linha recebida' })
   }
-  var simular = corpo.simular !== false // padrão: SIMULAR
+  var simular = corpo.simular !== false
 
-  // Índices por nome (minúsculo) dentro da conta do dono.
   var porNome = function (col, filtroExtra) {
     var m = {}
     try {
@@ -231,10 +252,13 @@ routerAdd('POST', '/backend/v1/whatsapp/importar', (e) => {
   var idCatDespesa = porNome('categorias_user', ' && tipo = "despesa"')
   var idCatReceita = porNome('categorias_user', ' && tipo = "receita"')
   var idContas = porNome('contas')
-  // A tela e o lançamento usam cartoes_fatura; 'cartoes' é a coleção LEGADA e
-  // não serve: a rota resolvia "Cartão Carrefour" para um registro de 'cartoes'
-  // (5lagvq36coxwbq8) que a tela não enxerga, e a despesa ficava sem cartão.
   var idCartoes = porNome('cartoes_fatura')
+  var fechamentos = {}
+  try {
+    var cfs = $app.findRecordsByFilter('cartoes_fatura', 'user_id = "' + uid + '"', '', 200, 0)
+    for (var cf = 0; cf < cfs.length; cf++)
+      fechamentos[cfs[cf].id] = cfs[cf].getInt('dia_fechamento') || 0
+  } catch (_) {}
 
   var contaPadrao = ''
   try {
@@ -268,10 +292,28 @@ routerAdd('POST', '/backend/v1/whatsapp/importar', (e) => {
       }
       return a + '-' + p2(mo) + '-' + p2(d) + ' 12:00:00.000Z'
     }
-    // já em ISO (yyyy-mm-dd)
     var iso = s.match(/^(\d{4})-(\d{2})-(\d{2})/)
     if (iso) return iso[1] + '-' + iso[2] + '-' + iso[3] + ' 12:00:00.000Z'
     return null
+  }
+  // Competência: 1º dia do mês da fatura (compra depois do fechamento -> mês seguinte).
+  var competenciaIso = function (dataConsumo, fechamento) {
+    var s = String(dataConsumo)
+    var ano = parseInt(s.slice(0, 4), 10)
+    var mes = parseInt(s.slice(5, 7), 10)
+    var dia = parseInt(s.slice(8, 10), 10)
+    if (!ano || !mes || !dia) return s
+    if (fechamento >= 1 && dia > fechamento) {
+      mes += 1
+      if (mes > 12) {
+        mes = 1
+        ano += 1
+      }
+    }
+    var p2 = function (n) {
+      return (n < 10 ? '0' : '') + n
+    }
+    return ano + '-' + p2(mes) + '-01 12:00:00.000Z'
   }
 
   var validas = []
@@ -281,7 +323,7 @@ routerAdd('POST', '/backend/v1/whatsapp/importar', (e) => {
     var n = i + 1
     var problemas = []
 
-    var dt = dataIso(L.data)
+    var dt = dataIso(L.data_consumo || L.data)
     if (!dt) problemas.push('data inválida (use dd/mm/aaaa)')
 
     var va = num(L.valor)
@@ -291,7 +333,7 @@ routerAdd('POST', '/backend/v1/whatsapp/importar', (e) => {
       .trim()
       .toLowerCase()
     if (tp !== 'despesa' && tp !== 'receita') {
-      tp = 'despesa' // padrão silencioso? não: marca como aviso
+      tp = 'despesa'
       if (String(L.tipo || '').trim() === '') tp = 'despesa'
       else problemas.push('tipo deve ser despesa ou receita')
     }
@@ -335,7 +377,8 @@ routerAdd('POST', '/backend/v1/whatsapp/importar', (e) => {
 
     validas.push({
       linha: n,
-      data: dt,
+      data_consumo: dt,
+      data: competenciaIso(dt, cartaoId ? fechamentos[cartaoId] || 0 : 0),
       descricao: desc.slice(0, 140),
       valor: va,
       tipo: tp,
@@ -374,6 +417,7 @@ routerAdd('POST', '/backend/v1/whatsapp/importar', (e) => {
       var reg = new Record(col)
       reg.set('user_id', uid)
       reg.set('data', V.data)
+      reg.set('data_consumo', V.data_consumo)
       reg.set('descricao', V.descricao)
       reg.set('valor', V.valor)
       reg.set('tipo', V.tipo)
