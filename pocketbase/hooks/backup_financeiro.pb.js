@@ -380,7 +380,9 @@ routerAdd('POST', '/backend/v1/whatsapp/importar', (e) => {
     validas.push({
       linha: n,
       data_consumo: dt,
-      data: competenciaIso(dt, cartaoId ? fechamentos[cartaoId] || 0 : 0),
+      data: L.data
+        ? dataIso(L.data) || competenciaIso(dt, cartaoId ? fechamentos[cartaoId] || 0 : 0)
+        : competenciaIso(dt, cartaoId ? fechamentos[cartaoId] || 0 : 0),
       descricao: desc.slice(0, 140),
       valor: va,
       tipo: tp,
