@@ -71,6 +71,10 @@ routerAdd('GET', '/backend/v1/whatsapp/exportar', (e) => {
       fonte: r.getString('fonte'),
       created: r.getString('created'),
       updated: r.getString('updated'),
+      parcela_num: r.getInt('parcela_num'),
+      parcela_total: r.getInt('parcela_total'),
+      parcela_texto: r.getString('parcela_texto'),
+      valor_total_compra: r.getFloat('valor_total_compra'),
     })
   }
 
@@ -310,6 +314,12 @@ routerAdd('POST', '/backend/v1/whatsapp/importar', (e) => {
       cartao_id: cartaoId,
       pago: pago,
       observacao: String(L.observacao || '').slice(0, 300),
+      parcela_num: L.parcela_num ? parseInt(L.parcela_num, 10) : null,
+      parcela_total: L.parcela_total ? parseInt(L.parcela_total, 10) : null,
+      parcela_texto: String(L.parcela_texto || '').slice(0, 20),
+      valor_total_compra: L.valor_total_compra
+        ? Math.round(Number(L.valor_total_compra) * 100) / 100
+        : null,
     })
   }
 
@@ -342,6 +352,10 @@ routerAdd('POST', '/backend/v1/whatsapp/importar', (e) => {
       if (V.conta_id) reg.set('conta_id', V.conta_id)
       if (V.cartao_id) reg.set('cartao_id', V.cartao_id)
       if (V.observacao) reg.set('observacao', V.observacao)
+      if (V.parcela_num) reg.set('parcela_num', V.parcela_num)
+      if (V.parcela_total) reg.set('parcela_total', V.parcela_total)
+      if (V.parcela_texto) reg.set('parcela_texto', V.parcela_texto)
+      if (V.valor_total_compra) reg.set('valor_total_compra', V.valor_total_compra)
       reg.set('fonte', 'importacao')
       $app.save(reg)
       gravadas += 1
