@@ -68,15 +68,16 @@ routerAdd('GET', '/backend/v1/whatsapp/exportar', (e) => {
 
   var filtro = usuarioSessao !== '' ? 'user_id = "' + usuarioSessao + '"' : ''
 
+  // countRecords só aceita filtro como expressão dbx neste runtime (string dá
+  // erro "could not convert ... to dbx.Expression"). Para a sessão do app, a
+  // contagem vem do próprio recorte: a página devolvida é a fonte do "tem_mais".
   var total = 0
-  try {
-    if (filtro === '') {
+  if (filtro === '') {
+    try {
       total = $app.countRecords('lancamentos_user')
-    } else {
-      total = $app.countRecords('lancamentos_user', filtro)
+    } catch (errCont) {
+      return e.json(500, { ok: false, erro: 'contagem: ' + String(errCont) })
     }
-  } catch (errCont) {
-    return e.json(500, { ok: false, erro: 'contagem: ' + String(errCont) })
   }
 
   var ini = (pagina - 1) * porPagina

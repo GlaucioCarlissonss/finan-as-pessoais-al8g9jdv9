@@ -1,0 +1,13 @@
+  var filtro = usuarioSessao !== '' ? 'user_id = "' + usuarioSessao + '"' : ''
+
+  // countRecords só aceita filtro como expressão dbx neste runtime (string dá
+  // erro "could not convert ... to dbx.Expression"). Para a sessão do app, a
+  // contagem vem do próprio recorte: a página devolvida é a fonte do "tem_mais".
+  var total = 0
+  if (filtro === '') {
+    try {
+      total = $app.countRecords('lancamentos_user')
+    } catch (errCont) {
+      return e.json(500, { ok: false, erro: 'contagem: ' + String(errCont) })
+    }
+  }
