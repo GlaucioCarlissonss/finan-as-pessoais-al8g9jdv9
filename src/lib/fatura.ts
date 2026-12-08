@@ -69,22 +69,34 @@ export function periodoFaturaAtual(
 }
 
 /**
- * Fatura aberta: despesas do cartão cuja COMPRA caiu dentro do período da
- * fatura corrente — o que vai ser pago na próxima fatura.
+ * Lançamentos que formam a fatura aberta: despesas do cartão cuja COMPRA caiu
+ * dentro do período da fatura corrente.
  *
  * Usa o dia real da compra (data_consumo), não o mês de competência: senão a
  * compra de 30/12 (competência 01/2027, fechamento 28) apareceria no período
  * de janeiro, quando ela foi feita em dezembro.
+ *
+ * Existe separado de `faturaAberta` porque o painel do Início precisa da LISTA
+ * e do mesmo número do card (revisão de 08/12/2026): o painel somava os
+ * lançamentos do mês e o card somava o período da fatura, e o aviso de "não
+ * fecha" aparecia sem haver defeito nenhum.
  */
-export function faturaAberta(cartao: Cartao, lancamentos: Lancamento[], refISO = hoje()): number {
+export function lancamentosDaFaturaAberta(
+  cartao: Cartao,
+  lancamentos: Lancamento[],
+  refISO = hoje(),
+): Lancamento[] {
   const periodo = periodoFaturaAtual(cartao, refISO)
-  return lancamentos
-    .filter((l) => {
-      if (l.tipo !== 'despesa' || l.cartao_id !== cartao.id) return false
-      const dia = diaDoConsumo(l)
-      return dia >= periodo.inicio && dia <= periodo.fim
-    })
-    .reduce((s, l) => s + l.valor, 0)
+  return lancamentos.filter((l) => {
+    if (l.tipo !== 'despesa' || l.cartao_id !== cartao.id) return false
+    const dia = diaDoConsumo(l)
+    return dia >= periodo.inicio && dia <= periodo.fim
+  })
+}
+
+/** Fatura aberta: soma das compras do período corrente. */
+export function faturaAberta(cartao: Cartao, lancamentos: Lancamento[], refISO = hoje()): number {
+  return lancamentosDaFaturaAberta(cartao, lancamentos, refISO).reduce((s, l) => s + l.valor, 0)
 }
 
 /** Limite utilizado do cartão: a fatura aberta (compras do período corrente). */
