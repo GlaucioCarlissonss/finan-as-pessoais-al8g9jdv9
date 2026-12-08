@@ -229,11 +229,17 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
     if (!t && msg.stickerMessage) t = '[figurinha]'
     return String(t || '')
   }
+  // FUSO: o app roda em UTC. Às 22:56 em João Pessoa já é 01:56 UTC do dia
+  // seguinte — o print de 07/12 22:56 saiu com data 08/12. O Brasil não tem mais
+  // horário de verão desde 2019, então America/Sao_Paulo é UTC-3 fixo.
+  var deslocaBrt = function (d) {
+    return new Date(d.getTime() - 3 * 60 * 60 * 1000)
+  }
   var dataDe = function (texto, tsBruto) {
     var m = String(texto).match(/\b(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/)
-    var base = new Date()
+    var base = deslocaBrt(new Date())
     var ts = parseInt(tsBruto, 10)
-    if (!isNaN(ts) && ts > 1000000000) base = new Date(ts * 1000)
+    if (!isNaN(ts) && ts > 1000000000) base = deslocaBrt(new Date(ts * 1000))
     var ano = base.getUTCFullYear()
     if (m) {
       var d = parseInt(m[1], 10)
@@ -271,20 +277,153 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
     var cs = $app.findRecordsByFilter('contas', 'user_id = "' + aspas(uid) + '"', 'created', 1, 0)
     return cs.length > 0 ? cs[0].id : ''
   }
-  var categoriaDe = function (uid, texto, tipo) {
-    var cats = $app.findRecordsByFilter(
-      'categorias_user',
-      'user_id = "' + aspas(uid) + '" && tipo = "' + aspas(tipo) + '"',
-      'ordem',
-      200,
-      0,
-    )
-    var alvo = String(texto).toLowerCase()
+  // minúsculas, sem acento, sem pontuação, espaço simples
+  var normalizar = function (s) {
+    var t = String(s || '')
+      .toLowerCase()
+      .replace(/[áàâãä]/g, 'a')
+      .replace(/[éèêë]/g, 'e')
+      .replace(/[íìîï]/g, 'i')
+      .replace(/[óòôõö]/g, 'o')
+      .replace(/[úùûü]/g, 'u')
+      .replace(/[ç]/g, 'c')
+      .replace(/[^a-z0-9\s]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+    return t
+  }
+  // Singular grosseiro: só tira o S/EIS final (Restaurantes -> restaurante,
+  // Mercados -> mercado). Não mexe em palavras curtas.
+  var singularDe = function (s) {
+    var t = String(s)
+    if (t.length < 5) return t
+    if (/eis$/.test(t)) return t.slice(0, -3) + 'el'
+    if (/ns$/.test(t)) return t.slice(0, -2) + 'm'
+    if (/[aeiou]s$/.test(t)) return t.slice(0, -1)
+    return t
+  }
+  // Nomes que o dono usa e que a base guarda no plural/diferente.
+  var ALIAS_CATEGORIA = {
+    restaurante: ['restaurantes', 'alimentacao', 'lazer'],
+    lanche: ['restaurantes', 'alimentacao'],
+    almoco: ['restaurantes', 'alimentacao'],
+    jantar: ['restaurantes', 'alimentacao'],
+    cafe: ['padaria', 'restaurantes', 'alimentacao'],
+    pao: ['padaria', 'mercado'],
+    padoca: ['padaria'],
+    mercado: ['mercado', 'supermercado', 'mercado carrefour'],
+    supermercado: ['supermercado', 'mercado'],
+    gasolina: ['combustivel', 'transporte'],
+    combustivel: ['combustivel'],
+    uber: ['uber', 'transporte'],
+    taxi: ['uber', 'transporte'],
+    onibus: ['onibus e metro', 'transporte'],
+    metro: ['onibus e metro', 'transporte'],
+    remedio: ['farmacia', 'saude'],
+    farmacia: ['farmacia', 'saude'],
+    roupa: ['roupas e calcados', 'compras'],
+    presente: ['presentes e brinquedos', 'compras'],
+    luz: ['energia', 'energia eletrica'],
+    agua: ['agua'],
+    internet: ['internet'],
+    telefone: ['telefonia e debitos avulsos'],
+    aluguel: ['aluguel', 'moradia'],
+    condominio: ['condominio', 'moradia'],
+    academia: ['academia e esportes', 'saude'],
+    escola: ['escola das filhas', 'educacao'],
+    faculdade: ['faculdade fies', 'educacao'],
+    curso: ['cursos', 'educacao'],
+    saude: ['saude', 'plano de saude'],
+    cinema: ['lazer', 'passeios'],
+    viagem: ['passeios', 'lazer'],
+    salario: ['salario'],
+    inss: ['inss', 'aposentadoria'],
+    aposentadoria: ['aposentadoria', 'inss'],
+    reembolso: ['reembolso'],
+    estorno: ['reembolso'],
+    venda: ['venda'],
+    pix: ['transferencia recebida', 'outras receitas'],
+  }
+  /**
+   * Acha a categoria do tipo pedido.
+   * `estrito=true` -> só casa EXATO (o que ele digitou == nome da categoria).
+   * Ordem quando não é estrito: nome exato > contém o nome > singular/plural >
+   * alias. Devolve '' quando não acha nada.
+   */
+  var categoriaDe = function (uid, texto, tipo, estrito) {
+    var cats = []
+    try {
+      cats = $app.findRecordsByFilter(
+        'categorias_user',
+        'user_id = "' + aspas(uid) + '" && tipo = "' + aspas(tipo) + '"',
+        'ordem',
+        300,
+        0,
+      )
+    } catch (_) {
+      return ''
+    }
+    if (!cats.length) return ''
+    var alvo = normalizar(texto)
+    if (alvo === '') return ''
+    var porNome = {}
+    var nomes = []
     for (var i = 0; i < cats.length; i++) {
-      var nome = String(cats[i].getString('nome') || '').toLowerCase()
-      if (nome.length >= 3 && alvo.indexOf(nome) >= 0) return cats[i].id
+      var nome = String(cats[i].getString('nome') || '')
+      var chave = normalizar(nome)
+      if (chave === '') continue
+      if (porNome[chave] === undefined) {
+        porNome[chave] = cats[i].id
+        nomes.push(chave)
+      }
+    }
+    // 1. nome exato (o que ele digitou é o nome inteiro)
+    if (porNome[alvo] !== undefined) return porNome[alvo]
+    if (estrito) return ''
+    // 2. o texto contém o nome da categoria inteiro ("mercado carrefour 30")
+    var melhor = ''
+    var melhorTam = 0
+    for (var j = 0; j < nomes.length; j++) {
+      var n = nomes[j]
+      if (n.length >= 3 && alvo.indexOf(n) >= 0 && n.length > melhorTam) {
+        melhor = porNome[n]
+        melhorTam = n.length
+      }
+    }
+    if (melhor) return melhor
+    // 3. o texto é singular/plural do nome ("Restaurante" -> "Restaurantes")
+    var alvoSing = singularDe(alvo)
+    for (var k = 0; k < nomes.length; k++) {
+      if (singularDe(nomes[k]) === alvoSing) return porNome[nomes[k]]
+    }
+    // 4. alias conhecido
+    var lista = ALIAS_CATEGORIA[alvoSing] || ALIAS_CATEGORIA[alvo] || []
+    for (var l = 0; l < lista.length; l++) {
+      var ax = normalizar(lista[l])
+      if (porNome[ax] !== undefined) return porNome[ax]
+      for (var m = 0; m < nomes.length; m++) {
+        if (singularDe(nomes[m]) === singularDe(ax)) return porNome[nomes[m]]
+      }
     }
     return ''
+  }
+  // Lista curta das categorias do tipo, para mostrar a ele o que existe.
+  var categoriasDo = function (uid, tipo, limite) {
+    var nomes = []
+    try {
+      var cs = $app.findRecordsByFilter(
+        'categorias_user',
+        'user_id = "' + aspas(uid) + '" && tipo = "' + aspas(tipo) + '"',
+        'nome',
+        200,
+        0,
+      )
+      for (var i = 0; i < cs.length; i++) {
+        var n = String(cs[i].getString('nome') || '').trim()
+        if (n && nomes.indexOf(n) < 0) nomes.push(n)
+      }
+    } catch (_) {}
+    return nomes.slice(0, limite || 12)
   }
   var registrar = function (uid, inst, tel, txt, idMsg, status, motivo, lanc, val, dt, tp) {
     try {
@@ -372,7 +511,6 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
     }
     return e.json(200, { ok: true, ignorado: evento || '(sem evento)' })
   }
-
   var instancia = String(dados.instance || dados.instanceName || '')
   var k = (dados.data && dados.data.key) || {}
   var remetente = String(k.remoteJid || '')
@@ -541,6 +679,13 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
   // ==========================================================================
   var PREFIXO = 'RASCUNHO:'
   var txtLimpo = String(texto).trim()
+  // Verbo de registro: "registre...", "lance...". Usado duas vezes — no gatilho
+  // e para não confundir um lançamento novo com o nome de uma categoria.
+  var ehComandoDeRegistro = function (t) {
+    return /^\s*(registre|registra|registrar|registrei|lan[cç]a|lan[cç]ar|lance|lan[cç]ou|anota|anote|anotar|gastei|gastou|paguei|pagou|comprei|comprou|recebi|recebeu|entrou|caiu|coloque|bota|adiciona)\b/i.test(
+      String(t),
+    )
+  }
   var ehOk = /^(ok|okay|sim|confirmo|autorizo|pode|isso|correto|beleza)$/i.test(txtLimpo)
   var ehCancelar = /^(cancela|cancelar|nao|não|esquece|deixa)$/i.test(txtLimpo)
 
@@ -593,28 +738,63 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
     var s = String(iso)
     return s.slice(8, 10) + '/' + s.slice(5, 7) + '/' + s.slice(0, 4)
   }
-  var textoRascunho = function (dr, completo) {
+  var textoRascunho = function (dr, completo, uid) {
     var icone = dr.t === 'receita' ? '💰' : '💸'
     var linhas = []
-    linhas.push(icone + ' *' + (dr.t === 'receita' ? 'Receita' : 'Despesa') + '*: ' + brl(dr.v))
+    linhas.push(icone + ' *' + (dr.t === 'receita' ? 'Receita' : 'Despesa') + ':* ' + brl(dr.v))
     linhas.push('📝 ' + dr.ds)
-    linhas.push('📅 ' + dataBr(dr.d))
-    linhas.push('🏷️ ' + (dr.cgn ? dr.cgn : '_sem categoria_'))
+    // Data no formato brasileiro, e o dia da semana junto: "08/12, segunda".
+    var dias = ['domingo', 'segunda', 'terca', 'quarta', 'quinta', 'sexta', 'sabado']
+    var db = dataBr(dr.d)
+    var diaSem = ''
+    try {
+      var dtObj = new Date(dr.d)
+      diaSem = dias[dtObj.getUTCDay()]
+      diaSem = diaSem.replace('terca', 'terça').replace('sabado', 'sábado')
+    } catch (_) {}
+    linhas.push('📅 ' + db + (diaSem ? ', ' + diaSem : ''))
+    linhas.push('🏷️ ' + (dr.cgn ? dr.cgn : '_falta a categoria_'))
     linhas.push('🏦 ' + (dr.ctn ? dr.ctn : '_sem conta_'))
     if (dr.crn) linhas.push('💳 ' + dr.crn)
     if (!completo) {
-      return (
-        '📋 *Confira:*\n\n' +
-        linhas.join('\n') +
-        '\n\n❓ *Falta a categoria.*\nResponda com uma, ex.: _Mercado_'
-      )
+      // O que falta, em ordem de importância. Aqui só a categoria.
+      var sugestoes = uid ? categoriasDo(uid, dr.t, 8) : []
+      var bloco = '\n\n❓ *Falta a categoria.*'
+      if (sugestoes.length) {
+        bloco += '\nResponda com o nome de uma, ex.:\n'
+        for (var i = 0; i < sugestoes.length; i++) bloco += '• ' + sugestoes[i] + '\n'
+        bloco = bloco.replace(/\n$/, '')
+      } else {
+        bloco += '\nResponda com o nome de uma.'
+      }
+      bloco += '\n\n🗑️ *cancela* descarta'
+      return '📋 *Confira:*\n\n' + linhas.join('\n') + bloco
     }
     return (
       '📋 *Confira antes de registrar:*\n\n' +
       linhas.join('\n') +
-      '\n\n✅ Responda *ok* para registrar\n✏️ ou mande o valor certo' +
+      '\n\n✅ Responda *ok* para registrar' +
+      '\n✏️ ou mande a correção (valor, categoria, data)' +
       '\n🗑️ *cancela* descarta'
     )
+  }
+  // Resposta quando ele manda uma categoria que não existe na base.
+  // O rascunho NÃO é apagado: é aqui que ele se perdia antes.
+  var textoSemCategoria = function (dr, dito, uid) {
+    var sugestoes = uid ? categoriasDo(uid, dr.t, 10) : []
+    var out = '🤔 Não achei a categoria *' + String(dito).slice(0, 40) + '*.\n\n'
+    out += '📋 O rascunho segue guardado:\n'
+    out +=
+      (dr.t === 'receita' ? '💰 Receita' : '💸 Despesa') + ' ' + brl(dr.v) + ' — ' + dr.ds + '\n\n'
+    if (sugestoes.length) {
+      out += '*Categorias de ' + (dr.t === 'receita' ? 'receita' : 'despesa') + ' que você tem:*\n'
+      for (var i = 0; i < sugestoes.length; i++) out += '• ' + sugestoes[i] + '\n'
+      out += '\nResponda com uma delas'
+    } else {
+      out += 'Responda com o nome de uma categoria'
+    }
+    out += ', ou *cancela* para descartar.'
+    return out
   }
 
   // ---- CANCELAR -----------------------------------------------------------
@@ -630,8 +810,7 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
   if (pendente && ehOk) {
     var drOk = lerRascunho(pendente)
     if (drOk) {
-      // Sem categoria? Usa "Outros" do tipo certo. Antes o rascunho sem
-      // categoria ficava preso: o dono respondia ok e nada acontecia.
+      // Sem categoria? Usa "Outros" do tipo certo.
       if (!drOk.cg) {
         var catFallback = categoriaDe(uid, 'outros', drOk.t)
         if (catFallback) {
@@ -655,8 +834,6 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
       regOk.set('observacao', ('WhatsApp ' + instancia + ': ' + texto).slice(0, 300))
       if (drOk.ct) regOk.set('conta_id', drOk.ct)
       if (drOk.cg) regOk.set('categoria_id', drOk.cg)
-      // Cartão é OPCIONAL: se a relação recusar, grava sem ele em vez de perder
-      // o lançamento — dinheiro registrado vale mais que o cartão preenchido.
       if (drOk.cr) {
         try {
           regOk.set('cartao_id', drOk.cr)
@@ -729,9 +906,6 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
   }
 
   // ---- CORRIGIU O TIPO: "receita e não despesa" -------------------------
-  // Antes, essa frase caía na busca de categoria e virava "não achei a
-  // categoria Receita e não despesa". Agora vira uma NOVA proposta do tipo
-  // certo, mantendo valor, descrição e data do rascunho.
   if (pendente && (ehCorrecaoReceita(txtLimpo) || ehCorrecaoDespesa(txtLimpo))) {
     var drT = lerRascunho(pendente)
     if (drT) {
@@ -739,7 +913,6 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
         ehCorrecaoReceita(txtLimpo) && !ehCorrecaoDespesa(txtLimpo) ? 'receita' : 'despesa'
       if (novoTipo !== drT.t) {
         drT.t = novoTipo
-        // A categoria antiga era do outro tipo: refaz a busca.
         var catNova = categoriaDe(uid, drT.ds, novoTipo)
         drT.cg = catNova || ''
         if (catNova) {
@@ -760,7 +933,7 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
             '🔄 Troquei para *' +
               (novoTipo === 'receita' ? 'Receita' : 'Despesa') +
               '*.\n\n' +
-              textoRascunho(drT, completoT),
+              textoRascunho(drT, completoT, uid),
           )
         }
         return e.json(200, {
@@ -773,8 +946,6 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
   }
 
   // ---- FALOU DO TIPO SEM MUDAR NADA: responde e SEGURA o rascunho ----------
-  // "é receita" num rascunho que já é receita não pode cair na busca de
-  // categoria: ali o rascunho era apagado e o dono perdia o lançamento.
   if (pendente && ehPedidoDeCorrecao(txtLimpo) && valores(txtLimpo).length === 0) {
     var drC = lerRascunho(pendente)
     if (drC) {
@@ -796,15 +967,38 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
     }
   }
 
-  // ---- RESPONDEU A PERGUNTA: só sugere categoria se CASAR; senão recalcula ---
-  // Antes, qualquer texto virava tentativa de categoria: quem respondesse uma
-  // receita nova ouvisse "não achei a categoria". Agora, se não casar com
-  // categoria nenhuma, o texto é tratado como um NOVO lançamento.
+  // Saudação e conversa fiada NUNCA são tentativa de categoria.
+  var ehConversa = function (t) {
+    var n = normalizar(t)
+    return /^(bom dia|boa tarde|boa noite|oi|ola|opa|e ai|tudo bem|tudo bom|blz|beleza|obrigado|obrigada|valeu|deixa|esquece|nada|teste|testando)(\s+(dona|dono|assessor|acessor|bot))?$/.test(
+      n,
+    )
+  }
+
+  // Saudação com rascunho aberto não recebe resposta.
+  if (pendente && ehConversa(txtLimpo)) {
+    return e.json(200, { ok: true, ignorado: 'conversa_com_rascunho_aberto' })
+  }
+
+  // ---- RESPONDEU A PERGUNTA DA CATEGORIA -----------------------------------
+  // Defeito medido em 07/12 22:57: ele respondeu "Restaurante" e a base guarda
+  // "Restaurantes". A busca exigia nome exato, não achava, APAGAVA o rascunho em
+  // silêncio e ainda pedia verbo de registro — nenhuma resposta, lançamento
+  // perdido. Agora: com rascunho aberto, frase SEM número e SEM verbo de
+  // registro é lida como categoria (inclusive para TROCAR). Se não casar, o
+  // rascunho fica e ele recebe a lista.
   if (pendente) {
     var drP = lerRascunho(pendente)
-    if (drP && !drP.cg && txtLimpo !== '') {
+    if (
+      drP &&
+      txtLimpo !== '' &&
+      valores(txtLimpo).length === 0 &&
+      !ehComandoDeRegistro(txtLimpo) &&
+      !ehConversa(txtLimpo)
+    ) {
       var catResp = categoriaDe(uid, txtLimpo, drP.t)
       if (catResp) {
+        var trocou = drP.cg !== '' && drP.cg !== catResp
         drP.cg = catResp
         try {
           drP.cgn = String($app.findRecordById('categorias_user', catResp).getString('nome'))
@@ -812,25 +1006,31 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
           drP.cgn = txtLimpo.slice(0, 40)
         }
         gravarRascunho(drP, 'aguardando_ok', pendente)
-        if (numeroReal) responder(instancia, tele, textoRascunho(drP, true))
-        return e.json(200, { ok: true, etapa: 'aguardando_ok' })
+        if (numeroReal) {
+          responder(
+            instancia,
+            tele,
+            (trocou ? '🔄 Troquei a categoria para *' + drP.cgn + '*.\n\n' : '') +
+              textoRascunho(drP, true, uid),
+          )
+        }
+        return e.json(200, {
+          ok: true,
+          etapa: 'aguardando_ok',
+          categoria: drP.cgn,
+          trocou: trocou,
+        })
       }
-      // Não casou com categoria: descarta o rascunho antigo e segue como
-      // lançamento novo. `pendente = null` é obrigatório: sem ele o rascunho
-      // novo era salvo no MESMO registro já excluído e desaparecia (medido:
-      // a base terminava sem rascunho nenhum).
-      try {
-        $app.delete(pendente)
-      } catch (_) {}
-      pendente = null
+      if (numeroReal) responder(instancia, tele, textoSemCategoria(drP, txtLimpo, uid))
+      return e.json(200, {
+        ok: true,
+        etapa: 'categoria_nao_encontrada',
+        dito: txtLimpo.slice(0, 40),
+      })
     }
   }
 
   // ---- ÁUDIO: transcreve antes de qualquer coisa --------------------------
-  // O dono fala do próprio celular: "registre R$ 105 do botijão de gás no cartão
-  // Itaú". O Whisper da VPS transcreve e o texto segue o fluxo normal de
-  // rascunho. Se a transcrição falhar, avisa e ensina o formato escrito —
-  // nunca "não entendi o valor" para um áudio.
   var ehAudio = msgCarregado && msgCarregado.audioMessage
   if (ehAudio) {
     var transcrito = transcrever(idMsg, instancia, String(k.remoteJid || ''))
@@ -848,22 +1048,48 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
       return e.json(200, { ok: true, ignorado: 'audio_sem_transcricao' })
     }
     texto = transcrito
-    // txtLimpo foi calculado ANTES da transcrição; sem atualizar, o portão de
-    // gatilho lia "[áudio: sem transcrição]" e barrava o áudio já transcrito.
     txtLimpo = String(texto).trim()
   }
 
-  // GATILHO (ordem do dono, 06/12): só age quando a mensagem COMEÇA com um
-  // verbo de registro. "registre 105 do botijão" entra; "bom dia" e conversa
-  // solta no chat consigo mesmo NÃO entram e não recebem resposta.
-  // Resposta a rascunho aberto (ok/cancela/categoria) continua valendo,
-  // porque aí ele já está dentro do fluxo.
+  // GATILHO (ordem do dono, 06/12): só age quando a mensagem COMEÇA com verbo
+  // de registro. Resposta a rascunho aberto continua valendo.
   var ehComando =
     /^\s*(registre|registra|registrar|lan[cç]a|lan[cç]ar|lance|lan[cç]ou|anota|anote|anotar|gastei|gastou|paguei|pagou|comprei|comprou|recebi|recebeu|entrou|caiu|coloque|bota|adiciona)\b/i.test(
       txtLimpo,
     )
+  // VOCATIVO: "Dona, registre 22 de almoço" e "Meu acessor, registre..." eram
+  // IGNORADAS EM SILÊNCIO porque o ^ exigia o verbo na primeira palavra
+  // (print de 07/12: 18:11 e 18:12, duas mensagens sem resposta).
+  if (!ehComando) {
+    var semVocativo = txtLimpo.replace(
+      /^\s*(dona|dono|meu acessor|meu assessor|assessor|acessor|assistente|bot|iarx)\s*[,:.!-]?\s+/i,
+      '',
+    )
+    if (semVocativo !== txtLimpo && ehComandoDeRegistro(semVocativo)) {
+      ehComando = true
+      texto = semVocativo
+      txtLimpo = semVocativo
+    }
+  }
   if (!pendente && !ehComando) {
     return e.json(200, { ok: true, ignorado: 'sem_gatilho', texto: txtLimpo.slice(0, 40) })
+  }
+  // Lançamento novo com rascunho aberto: o antigo é substituído, e ele é AVISADO.
+  var avisoSubstituiu = ''
+  if (pendente && ehComando) {
+    var drAntigo = lerRascunho(pendente)
+    if (drAntigo) {
+      avisoSubstituiu =
+        'ℹ️ Descartei o rascunho anterior de ' +
+        brl(drAntigo.v) +
+        ' — ' +
+        drAntigo.ds +
+        ' — e comecei este novo.\n\n'
+    }
+    try {
+      $app.delete(pendente)
+    } catch (_) {}
+    pendente = null
   }
 
   var vals = valores(texto)
@@ -873,12 +1099,17 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
   }
   if (unicos.length === 0) {
     registrar(uid, instancia, tele, texto, idMsg, 'nao_entendido', 'sem valor identificado')
-    responder(instancia, tele, '⚠️ Não entendi o valor. Mande assim: padaria 32,50')
+    responder(
+      instancia,
+      tele,
+      '⚠️ Não achei um valor nessa mensagem.\n\nMande assim: _padaria 32,50_\n' +
+        'Se era para completar o rascunho, responda *ok* para registrar o que já está lá ' +
+        'ou *cancela* para descartar.',
+    )
     return e.json(200, { ok: true, ignorado: 'sem_valor' })
   }
-  // "comprei 2 cafés 10,50": o inteiro solto é quantidade, e o valor é o que
-  // tem centavos. Só vale quando EXATAMENTE um tem centavos — dois valores
-  // com centavos continuam ambíguos, e aí se pergunta.
+  // "comprei 2 cafés 10,50": o inteiro solto é quantidade, e o valor é o que tem
+  // centavos. Só vale quando EXATAMENTE um tem centavos.
   if (unicos.length > 1) {
     var comCentavos = []
     for (var ic = 0; ic < unicos.length; ic++) {
@@ -896,15 +1127,15 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
       'nao_entendido',
       'mais de um valor: ' + unicos.join(' / '),
     )
-    var lista = []
-    for (var iv = 0; iv < unicos.length && iv < 3; iv++) lista.push(brl(unicos[iv]))
+    var listaV = []
+    for (var iv = 0; iv < unicos.length && iv < 3; iv++) listaV.push(brl(unicos[iv]))
     responder(
       instancia,
       tele,
       '⚠️ Vi ' +
         unicos.length +
         ' valores (' +
-        lista.join(' e ') +
+        listaV.join(' e ') +
         '). Mande um por mensagem: padaria 32,50',
     )
     return e.json(200, { ok: true, ignorado: 'valores_ambiguos', valores: unicos })
@@ -915,8 +1146,7 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
   var dt = dataDe(texto, dados.data && dados.data.messageTimestamp)
   var desc = descricao(texto)
 
-  // Em vez de gravar direto: monta o rascunho e MOSTRA ao dono.
-  // Só grava quando ele responder ok (bloco acima).
+  // Monta o rascunho e MOSTRA ao dono. Só grava com ok (bloco acima).
   var catR = categoriaDe(uid, texto, tipo)
   var nomeCat = ''
   if (catR) {
@@ -952,7 +1182,9 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
   var completo = dr.cg !== '' && dr.ct !== ''
   gravarRascunho(dr, completo ? 'aguardando_ok' : 'rascunho', pendente)
 
-  var envR = numeroReal ? responder(instancia, tele, textoRascunho(dr, completo)) : false
+  var envR = numeroReal
+    ? responder(instancia, tele, avisoSubstituiu + textoRascunho(dr, completo, uid))
+    : false
   return e.json(200, {
     ok: true,
     etapa: completo ? 'aguardando_ok' : 'rascunho',
@@ -975,8 +1207,6 @@ routerAdd('GET', '/backend/v1/whatsapp/diagnostico', (e) => {
     evoKey = $os.getenv('EVOLUTION_API_KEY') || ''
     temConfirmacao = evoUrl !== '' && evoKey !== ''
   } catch (_) {}
-  // Prova de vida da Evolution a partir DO SERVIDOR (nao do meu ambiente): e
-  // esta chamada que diz se a confirmacao vai sair. Nao envia mensagem.
   var evo = { configurado: temConfirmacao, alcancavel: false, estado: 'nao_testado' }
   if (temConfirmacao) {
     try {
