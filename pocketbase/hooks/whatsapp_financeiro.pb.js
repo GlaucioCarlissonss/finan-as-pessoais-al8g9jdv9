@@ -539,6 +539,94 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
     return e.json(200, { ok: false, ignorado: 'sem_usuario_dono' })
   }
   var uid = dono.id
+  // ========================================================================
+  // FATURA DE CARTÃO (ordem do dono, 07/12/2026)
+  //   ele manda "registre todos os itens da fatura" e o PDF em seguida;
+  //   o fluxo lê, MONTA A PROJEÇÃO e mostra antes de gravar.
+  //   Parcelada em 10 com a parcela 5 nesta fatura → lança a 5 e as 5 futuras.
+  //
+  //   Arquitetura decidida por medição (07/12, fatura Nubank real):
+  //   o LLM de visão (qwen2.5vl:3b) gastou 279 s e errou valores por 100x
+  //   (R$ 1.999,77 no lugar de R$ 42,49). Para dinheiro não serve.
+  //   O texto do PDF fecha centavo a centavo com o total impresso em 0,02 s,
+  //   e essa igualdade é a prova de leitura — vale mais que qualquer LLM.
+  // ========================================================================
+  var PEDIDO_FATURA = function (t) {
+    var n = normalizar(t)
+    return (
+      n.indexOf('fatura') >= 0 &&
+      /(registre|registra|registrar|lance|lancar|leia|ler|importe|importar|processe|processar|analise|analisar|confira)/.test(
+        n,
+      )
+    )
+  }
+  var lerFaturaNaVps = function (b64, nomeArquivo) {
+    var base = env('FATURA_LEITOR_URL').replace(/\/+$/, '')
+    if (!base) return { ok: false, erro: 'leitor_nao_configurado' }
+    try {
+      var r = $http.send({
+        url: base + '/ler',
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-token': env('FATURA_TOKEN') },
+        body: JSON.stringify({ arquivo: nomeArquivo || 'fatura.pdf', b64: b64 }),
+        timeout: 150,
+      })
+      if (r.statusCode >= 400) {
+        return {
+          ok: false,
+          erro: 'leitor_http_' + r.statusCode,
+          detalhe: String(r.raw || '').slice(0, 300),
+        }
+      }
+      return r.json || {}
+    } catch (err) {
+      return { ok: false, erro: 'leitor_falhou', detalhe: String(err).slice(0, 300) }
+    }
+  }
+  var textoFatura = function (res, cartaoNome) {
+    var f = res.fatura || {}
+    var s = res.resumo || {}
+    var out = '🧾 *Fatura ' + pad2(f.mes || 0) + '/' + (f.ano || '') + '*'
+    if (cartaoNome) out += ' — ' + cartaoNome
+    out +=
+      '\n\n✅ *Leitura conferida:* ' +
+      (res.compras || []).length +
+      ' compras, ' +
+      brl(res.soma_compras)
+    out += '\n   bate com o total impresso na fatura (' + brl(res.total_impresso) + ')\n'
+    if (res.estornos && res.estornos.length) {
+      var tE = 0
+      for (var ie = 0; ie < res.estornos.length; ie++) tE += res.estornos[ie].valor
+      out += '↩️ Estornos: ' + brl(tE) + '\n'
+      out += '💰 Líquido da fatura: ' + brl(res.liquido_do_mes) + '\n'
+    }
+    if (res.pagamentos && res.pagamentos.length) {
+      out += '🚫 Pagamento de fatura anterior fica fora (já quitado)\n'
+    }
+    out += '\n📅 *O que será lançado:*\n'
+    out += '• Nesta fatura: ' + brl(s.do_mes) + '\n'
+    var chaves = []
+    var pm = s.por_mes || {}
+    for (var k in pm) if (pm.hasOwnProperty(k)) chaves.push(k)
+    chaves.sort()
+    if (chaves.length > 1) {
+      out += '• Futuros em ' + (chaves.length - 1) + ' meses: ' + brl(s.futuros) + '\n'
+      out += '\n*Por mês:*\n'
+      for (var j = 0; j < chaves.length; j++) {
+        out +=
+          '  ' +
+          chaves[j].slice(5, 7) +
+          '/' +
+          chaves[j].slice(0, 4) +
+          ' — ' +
+          brl(pm[chaves[j]]) +
+          '\n'
+      }
+    }
+    out += '\n📦 Total projetado: ' + brl(s.total) + ' em ' + chaves.length + ' meses'
+    out += '\n\n✅ *ok* para lançar tudo\n🗑️ *cancela* descarta'
+    return out
+  }
 
   var deCasa = k.fromMe === true
   // REGRA CENTRAL: este é o WhatsApp PESSOAL do dono. O bot só age em DOIS casos:
@@ -700,7 +788,10 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
         '" && telefone = "' +
         aspas(tele) +
         '" && (status = "rascunho" || status = "aguardando_ok")',
-      '-created',
+      // 'created' e não '-created': medido 08/12, o PocketBase aqui devolve o
+      // MAIS ANTIGO com '-created' — a proposta da fatura era lida como o
+      // rascunho de espera e o 'ok' gravava NaN.
+      'created',
       1,
       0,
     )
@@ -725,7 +816,9 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
       r.set('telefone', tele)
       r.set('evolution_id', '')
     }
-    r.set('texto', (PREFIXO + JSON.stringify(obj)).slice(0, 1000))
+    // SEM truncar: a proposta da fatura passa de 1000 chars e o JSON cortado
+    // não faz parse — o 'ok' lia null e gravava NaN (medido 08/12).
+    r.set('texto', PREFIXO + JSON.stringify(obj))
     r.set('status', status)
     try {
       $app.save(r)
@@ -795,6 +888,89 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
     }
     out += ', ou *cancela* para descartar.'
     return out
+  }
+
+  // ---- FATURA: pedido sem anexo -------------------------------------------
+  if (PEDIDO_FATURA(txtLimpo)) {
+    gravarRascunho({ k: 'fatura' }, 'rascunho', pendente)
+    if (numeroReal) {
+      responder(
+        instancia,
+        tele,
+        '🧾 Combinado. Manda o *PDF da fatura* agora.\n\n' +
+          'Vou ler, conferir a soma com o total impresso e te mostrar a projeção ' +
+          'das parcelas futuras *antes* de lançar qualquer coisa.',
+      )
+    }
+    return e.json(200, { ok: true, etapa: 'fatura_aguardando_anexo' })
+  }
+
+  // ---- AUTORIZOU A FATURA: grava a projeção inteira -----------------------
+  // Aqui a proposta vira lançamento: a parcela do mês + todas as futuras.
+  if (pendente && ehOk) {
+    var drFat = lerRascunho(pendente)
+    if (drFat && drFat.k === 'fatura_ok') {
+      var itens = drFat.itens || []
+      var gravados = 0
+      var falhasLote = 0
+      var abertura = 'wa:' + idMsg + '#'
+      for (var iF = 0; iF < itens.length; iF++) {
+        var it = itens[iF]
+        var reg = new Record($app.findCollectionByNameOrId('lancamentos_user'))
+        reg.set('user_id', uid)
+        var mr = it.m || []
+        reg.set('data', String(mr[0]) + '-' + pad2(mr[1]) + '-01 12:00:00.000Z')
+        reg.set('valor', it.v)
+        reg.set('tipo', it.v < 0 ? 'receita' : 'despesa')
+        reg.set('descricao', String(it.d).slice(0, 140))
+        reg.set('pago', it.j ? false : true)
+        reg.set('chave_externa', abertura + iF)
+        reg.set('fonte', 'fatura')
+        var obs = 'Fatura ' + pad2(drFat.fatura.mes) + '/' + drFat.fatura.ano
+        if (it.p) obs += ' · parcela ' + it.p
+        if (it.j) obs += ' · projeção'
+        reg.set('observacao', obs.slice(0, 300))
+        try {
+          $app.save(reg)
+          gravados++
+        } catch (errLote) {
+          console.error('[whatsapp-fin] fatura item ' + iF + ': ' + String(errLote))
+          falhasLote++
+        }
+      }
+      try {
+        $app.delete(pendente)
+      } catch (_) {}
+      var sF = drFat.resumo || {}
+      var nMes = 0
+      for (var kF in sF.por_mes || {}) if (sF.por_mes.hasOwnProperty(kF)) nMes++
+      if (numeroReal) {
+        responder(
+          instancia,
+          tele,
+          '✅ *Fatura lançada!*\n\n📦 ' +
+            gravados +
+            ' lançamentos em ' +
+            nMes +
+            ' meses\n' +
+            '• Nesta fatura: ' +
+            brl(sF.do_mes || 0) +
+            '\n' +
+            '• Futuros: ' +
+            brl(sF.futuros || 0) +
+            '\n' +
+            '• Total: ' +
+            brl(sF.total || 0) +
+            (falhasLote ? '\n\n⚠️ ' + falhasLote + ' itens falharam' : ''),
+        )
+      }
+      return e.json(200, {
+        ok: true,
+        etapa: 'fatura_gravada',
+        gravados: gravados,
+        falhas: falhasLote,
+      })
+    }
   }
 
   // ---- CANCELAR -----------------------------------------------------------
@@ -965,6 +1141,108 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
       }
       return e.json(200, { ok: true, etapa: 'sem_mudanca', tipo: drC.t })
     }
+  }
+
+  // ---- FATURA: anexo -------------------------------------------------------
+  // Fluxo em duas mensagens: primeiro o pedido, depois o PDF. Entre as duas
+  // fica um rascunho de espera (k='fatura').
+  var ehDocumento = msgCarregado && (msgCarregado.documentMessage || msgCarregado.imageMessage)
+  if (ehDocumento) {
+    var nomeArquivo = msgCarregado.documentMessage
+      ? String(msgCarregado.documentMessage.fileName || 'fatura.pdf')
+      : 'fatura.jpg'
+    var legendaArq = textoDe(msgCarregado)
+    var drAnexo = pendente ? lerRascunho(pendente) : null
+    var esperandoFatura = drAnexo && drAnexo.k === 'fatura'
+    if (!esperandoFatura && !/fatura/i.test(String(legendaArq || ''))) {
+      return e.json(200, { ok: true, ignorado: 'anexo_sem_pedido_de_fatura' })
+    }
+    var base64Arq = ''
+    try {
+      var rB64 = $http.send({
+        url:
+          env('EVOLUTION_API_URL').replace(/\/+$/, '') +
+          '/chat/getBase64FromMediaMessage/' +
+          instancia,
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', apikey: env('EVOLUTION_API_KEY') },
+        body: JSON.stringify({
+          message: { key: { id: idMsg, remoteJid: String(k.remoteJid || '') } },
+          convertToMp4: false,
+        }),
+        timeout: 90,
+      })
+      if (rB64.statusCode < 400) base64Arq = String((rB64.json || {}).base64 || '')
+    } catch (err) {
+      console.error('[whatsapp-fin] anexo: ' + String(err))
+    }
+    if (!base64Arq) {
+      if (numeroReal) {
+        responder(
+          instancia,
+          tele,
+          '📎 Recebi o arquivo mas não consegui baixar o conteúdo. Manda de novo?',
+        )
+      }
+      return e.json(200, { ok: true, ignorado: 'anexo_sem_conteudo' })
+    }
+    var resFat = lerFaturaNaVps(base64Arq, nomeArquivo)
+    if (!resFat || !resFat.ok) {
+      if (numeroReal) {
+        responder(
+          instancia,
+          tele,
+          '⚠️ Não consegui ler essa fatura.\nMotivo: ' +
+            String((resFat && (resFat.erro || resFat.detalhe)) || 'desconhecido').slice(0, 120) +
+            '\n\nSe for PDF digitalizado, me mande o PDF original do banco.',
+        )
+      }
+      return e.json(200, { ok: true, ignorado: 'fatura_ilegivel', leitor: resFat })
+    }
+    var itensMin = []
+    var listaFat = resFat.lancamentos || []
+    for (var iM = 0; iM < listaFat.length; iM++) {
+      var xM = listaFat[iM]
+      itensMin.push({
+        d: xM.descricao,
+        v: xM.valor,
+        m: xM.mes_ref,
+        p: xM.parcela_rotulo,
+        j: xM.projecao ? 1 : 0,
+      })
+    }
+    var proposta = {
+      k: 'fatura_ok',
+      fatura: resFat.fatura,
+      confere: resFat.confere,
+      soma: resFat.soma_compras,
+      impresso: resFat.total_impresso,
+      nEstornos: (resFat.estornos || []).length,
+      resumo: resFat.resumo,
+      itens: itensMin,
+      anexo: nomeArquivo,
+    }
+    // ATUALIZA o rascunho de espera: criar outro deixava DOIS abertos e o ok
+    // podia cair no de espera (gravava NaN) — medido 08/12.
+    gravarRascunho(proposta, 'aguardando_ok', pendente)
+    var envF = numeroReal ? responder(instancia, tele, textoFatura(resFat, '')) : false
+    registrar(
+      uid,
+      instancia,
+      tele,
+      'fatura ' + nomeArquivo,
+      idMsg,
+      'recebido',
+      'proposta de fatura',
+    )
+    return e.json(200, {
+      ok: true,
+      etapa: 'fatura_proposta',
+      compras: (resFat.compras || []).length,
+      confere: resFat.confere,
+      resumo: resFat.resumo,
+      confirmacao: envF ? 'enviada' : 'pulada',
+    })
   }
 
   // Saudação e conversa fiada NUNCA são tentativa de categoria.
