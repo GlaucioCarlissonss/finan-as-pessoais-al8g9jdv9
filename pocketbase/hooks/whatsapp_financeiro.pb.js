@@ -1199,6 +1199,44 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
       }
       return e.json(200, { ok: true, ignorado: 'fatura_ilegivel', leitor: resFat })
     }
+    // ===== CADASTRA O CARTÃO SOZINHO (ordem do dono, 08/12) =====
+    // A fatura traz titular, final, limite, fechamento e vencimento. O cartão
+    // nasce/atualiza antes de a proposta existir, para as despesas já saírem
+    // vinculadas. A rota é do Sistemas (cartoes_garantir.pb.js) e casa por
+    // final: mesmo cartão nunca duplica.
+    var cartaoGarantido = ''
+    var nomeCartao = ''
+    var cartaoInfo = resFat.cartao || {}
+    if (cartaoInfo.nome) {
+      try {
+        var rCart = $http.send({
+          url: env('POCKETBASE_INTERNO') + '/backend/v1/cartoes/garantir',
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-service-key': env('FATURA_TOKEN') },
+          body: JSON.stringify({
+            user_id: uid,
+            nome: cartaoInfo.nome,
+            titular: cartaoInfo.titular || '',
+            final: cartaoInfo.final || '',
+            limite_total: cartaoInfo.limite_total || 0,
+            dia_fechamento: cartaoInfo.dia_fechamento || 0,
+            dia_vencimento: cartaoInfo.dia_vencimento || 0,
+          }),
+          timeout: 30,
+        })
+        if (rCart.statusCode < 400) {
+          var dCart = rCart.json || {}
+          if (dCart.cartao_id) {
+            cartaoGarantido = String(dCart.cartao_id)
+            nomeCartao = String(cartaoInfo.nome)
+          }
+        } else {
+          console.error('[whatsapp-fin] garantir cartao HTTP ' + rCart.statusCode)
+        }
+      } catch (errCart) {
+        console.error('[whatsapp-fin] garantir cartao: ' + String(errCart))
+      }
+    }
     var itensMin = []
     var listaFat = resFat.lancamentos || []
     for (var iM = 0; iM < listaFat.length; iM++) {
@@ -1214,6 +1252,8 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
     var proposta = {
       k: 'fatura_ok',
       fatura: resFat.fatura,
+      cartao: cartaoGarantido,
+      cartaoNome: nomeCartao,
       confere: resFat.confere,
       soma: resFat.soma_compras,
       impresso: resFat.total_impresso,
