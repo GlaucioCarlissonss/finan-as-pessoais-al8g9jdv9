@@ -197,7 +197,10 @@ routerAdd('POST', '/backend/v1/whatsapp/importar', (e) => {
   var idCatDespesa = porNome('categorias_user', ' && tipo = "despesa"')
   var idCatReceita = porNome('categorias_user', ' && tipo = "receita"')
   var idContas = porNome('contas')
-  var idCartoes = porNome('cartoes')
+  // A tela e o lançamento usam cartoes_fatura; 'cartoes' é a coleção LEGADA e
+  // não serve: a rota resolvia "Cartão Carrefour" para um registro de 'cartoes'
+  // (5lagvq36coxwbq8) que a tela não enxerga, e a despesa ficava sem cartão.
+  var idCartoes = porNome('cartoes_fatura')
 
   var contaPadrao = ''
   try {
