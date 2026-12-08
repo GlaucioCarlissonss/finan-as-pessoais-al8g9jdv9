@@ -1,0 +1,10 @@
+  var total = 0
+  try {
+    if (filtro === '') {
+      total = $app.countRecords('lancamentos_user')
+    } else {
+      total = $app.countRecords('lancamentos_user', filtro)
+    }
+  } catch (errCont) {
+    return e.json(500, { ok: false, erro: 'contagem: ' + String(errCont) })
+  }

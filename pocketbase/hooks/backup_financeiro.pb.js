@@ -70,10 +70,11 @@ routerAdd('GET', '/backend/v1/whatsapp/exportar', (e) => {
 
   var total = 0
   try {
-    total =
-      filtro === ''
-        ? $app.countRecords('lancamentos_user')
-        : $app.countRecords('lancamentos_user', filtro)
+    if (filtro === '') {
+      total = $app.countRecords('lancamentos_user')
+    } else {
+      total = $app.countRecords('lancamentos_user', filtro)
+    }
   } catch (errCont) {
     return e.json(500, { ok: false, erro: 'contagem: ' + String(errCont) })
   }
