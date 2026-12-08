@@ -37,7 +37,16 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Progress } from '@/components/ui/progress'
-import { ChevronLeft, ChevronRight, CreditCard, Loader2, Pencil, Plus, Trash2 } from 'lucide-react'
+import {
+  AlertCircle,
+  ChevronLeft,
+  ChevronRight,
+  CreditCard,
+  Loader2,
+  Pencil,
+  Plus,
+  Trash2,
+} from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 type Props = { dados: DadosApp; mes: string; onMes: (m: string) => void }
@@ -52,6 +61,38 @@ function diasDoCartao(c: { dia_fechamento?: number; dia_vencimento?: number }): 
   if (v >= 1) partes.push(`vence dia ${v}`)
   if (partes.length === 0) return 'fechamento e vencimento não informados'
   return partes.join(' · ')
+}
+
+/* O que falta para o cartão estar "completo": é o que o dono precisa ver
+   antes de confiar no limite e na fatura. Sem titular/final o cartão não é
+   identificável; sem limite a barra de uso mente; sem fechamento a fatura cai
+   no mês civil errado. */
+function pendencias(c: {
+  titular?: string
+  final?: string
+  limite_total?: number
+  dia_fechamento?: number
+  dia_vencimento?: number
+}): string[] {
+  const p: string[] = []
+  if (!String(c.titular || '').trim()) p.push('titular')
+  if (!String(c.final || '').trim()) p.push('final')
+  if (!(Number(c.limite_total) > 0)) p.push('limite')
+  if (!(Number(c.dia_fechamento) >= 1)) p.push('fechamento')
+  if (!(Number(c.dia_vencimento) >= 1)) p.push('vencimento')
+  return p
+}
+
+/** Cor do cartão com reserva: `cor` vazia gerava `linear-gradient(135deg, , cc)`,
+   que o navegador descarta — e o cartão ficava branco com texto branco. */
+const CORES_RESERVA = ['#6366f1', '#0ea5e9', '#10b981', '#f59e0b', '#ec4899', '#8b5cf6', '#14b8a6']
+function corDoCartao(c: { nome?: string; cor?: string }): string {
+  const cor = String(c.cor || '').trim()
+  if (/^#[0-9a-fA-F]{3,8}$/.test(cor)) return cor
+  const nome = String(c.nome || '')
+  let soma = 0
+  for (let i = 0; i < nome.length; i++) soma += nome.charCodeAt(i)
+  return CORES_RESERVA[soma % CORES_RESERVA.length]
 }
 
 const VAZIO = {
@@ -83,6 +124,17 @@ export default function Cartoes({ dados, mes, onMes }: Props) {
   const [excluir, setExcluir] = useState<Cartao | null>(null)
   const [modalLanc, setModalLanc] = useState(false)
   const [editandoLanc, setEditandoLanc] = useState<Lancamento | null>(null)
+  /* Cartão aberto no formulário rápido de "completar cadastro". */
+  const [completar, setCompletar] = useState<Cartao | null>(null)
+  const [formCompletar, setFormCompletar] = useState({
+    titular: '',
+    final: '',
+    limite_total: '',
+    dia_fechamento: '',
+    dia_vencimento: '',
+  })
+  const [erroCompletar, setErroCompletar] = useState<string | null>(null)
+  const [salvandoCompletar, setSalvandoCompletar] = useState(false)
 
   function abrirNovo() {
     setEditando(null)
@@ -109,6 +161,57 @@ export default function Cartoes({ dados, mes, onMes }: Props) {
     })
     setErros({})
     setAberto(true)
+  }
+
+  function abrirCompletar(c: Cartao) {
+    setCompletar(c)
+    setFormCompletar({
+      titular: c.titular || '',
+      final: c.final || '',
+      limite_total: Number(c.limite_total) > 0 ? String(c.limite_total).replace('.', ',') : '',
+      dia_fechamento: Number(c.dia_fechamento) >= 1 ? String(c.dia_fechamento) : '',
+      dia_vencimento: Number(c.dia_vencimento) >= 1 ? String(c.dia_vencimento) : '',
+    })
+    setErroCompletar(null)
+  }
+
+  async function salvarCompletar(ev: FormEvent) {
+    ev.preventDefault()
+    if (!completar || salvandoCompletar) return
+    const lim = Number(formCompletar.limite_total.replace(',', '.'))
+    if (formCompletar.limite_total.trim() && (!Number.isFinite(lim) || lim <= 0)) {
+      setErroCompletar('Informe um limite maior que zero (ou deixe em branco).')
+      return
+    }
+    const diaOk = (bruto: string) => {
+      if (!bruto.trim()) return true
+      const n = Number(bruto)
+      return Number.isInteger(n) && n >= 1 && n <= 28
+    }
+    if (!diaOk(formCompletar.dia_fechamento) || !diaOk(formCompletar.dia_vencimento)) {
+      setErroCompletar('Os dias de fechamento e vencimento devem ser entre 1 e 28.')
+      return
+    }
+    setSalvandoCompletar(true)
+    try {
+      await atualizar('cartoes_fatura', completar.id, {
+        titular: formCompletar.titular.trim(),
+        final: formCompletar.final.trim(),
+        limite_total: formCompletar.limite_total.trim() ? lim : 0,
+        dia_fechamento: formCompletar.dia_fechamento.trim()
+          ? Number(formCompletar.dia_fechamento)
+          : 0,
+        dia_vencimento: formCompletar.dia_vencimento.trim()
+          ? Number(formCompletar.dia_vencimento)
+          : 0,
+      })
+      setCompletar(null)
+      await recarregar()
+    } catch {
+      setErroCompletar('Não foi possível salvar. Tente novamente.')
+    } finally {
+      setSalvandoCompletar(false)
+    }
   }
 
   function validar() {
@@ -191,7 +294,9 @@ export default function Cartoes({ dados, mes, onMes }: Props) {
 
         <div
           className="rounded-2xl p-5 text-white shadow-lg"
-          style={{ background: `linear-gradient(135deg, ${detalhe.cor}, ${detalhe.cor}cc)` }}
+          style={{
+            background: `linear-gradient(135deg, ${corDoCartao(detalhe)}, ${corDoCartao(detalhe)}cc)`,
+          }}
         >
           <p className="text-sm opacity-90">{detalhe.nome}</p>
           <p className="mt-0.5 text-xs opacity-75">
@@ -457,6 +562,106 @@ export default function Cartoes({ dados, mes, onMes }: Props) {
           </DialogContent>
         </Dialog>
 
+        <Dialog open={Boolean(completar)} onOpenChange={(v) => !v && setCompletar(null)}>
+          <DialogContent className="sm:max-w-sm">
+            <DialogHeader>
+              <DialogTitle>Completar cadastro</DialogTitle>
+              <DialogDescription>
+                {completar
+                  ? `${completar.nome}: falta ${pendencias(completar).join(', ')}. Preencha o que tiver à mão — o resto pode ficar em branco.`
+                  : ''}
+              </DialogDescription>
+            </DialogHeader>
+            <form noValidate onSubmit={salvarCompletar} className="space-y-4">
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor="cp-titular">Titular</Label>
+                  <Input
+                    id="cp-titular"
+                    autoComplete="off"
+                    value={formCompletar.titular}
+                    onChange={(e) => setFormCompletar((f) => ({ ...f, titular: e.target.value }))}
+                    placeholder="Quem é o titular"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="cp-final">Final do cartão</Label>
+                  <Input
+                    id="cp-final"
+                    autoComplete="off"
+                    inputMode="numeric"
+                    value={formCompletar.final}
+                    onChange={(e) => setFormCompletar((f) => ({ ...f, final: e.target.value }))}
+                    placeholder="Ex.: 8988"
+                  />
+                </div>
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="cp-limite">Limite total (R$)</Label>
+                <Input
+                  id="cp-limite"
+                  inputMode="decimal"
+                  autoComplete="off"
+                  value={formCompletar.limite_total}
+                  onChange={(e) =>
+                    setFormCompletar((f) => ({
+                      ...f,
+                      limite_total: e.target.value.replace(/[^\d.,]/g, ''),
+                    }))
+                  }
+                  placeholder="0,00"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor="cp-fecha">Dia de fechamento</Label>
+                  <Input
+                    id="cp-fecha"
+                    inputMode="numeric"
+                    autoComplete="off"
+                    maxLength={2}
+                    placeholder="1–28"
+                    value={formCompletar.dia_fechamento}
+                    onChange={(e) =>
+                      setFormCompletar((f) => ({
+                        ...f,
+                        dia_fechamento: e.target.value.replace(/\D/g, ''),
+                      }))
+                    }
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="cp-venc">Dia de vencimento</Label>
+                  <Input
+                    id="cp-venc"
+                    inputMode="numeric"
+                    autoComplete="off"
+                    maxLength={2}
+                    placeholder="1–28"
+                    value={formCompletar.dia_vencimento}
+                    onChange={(e) =>
+                      setFormCompletar((f) => ({
+                        ...f,
+                        dia_vencimento: e.target.value.replace(/\D/g, ''),
+                      }))
+                    }
+                  />
+                </div>
+              </div>
+              {erroCompletar && <p className="text-xs font-medium text-red-600">{erroCompletar}</p>}
+              <DialogFooter className="gap-2">
+                <Button type="button" variant="outline" onClick={() => setCompletar(null)}>
+                  Depois
+                </Button>
+                <Button type="submit" aria-disabled={salvandoCompletar}>
+                  {salvandoCompletar && <Loader2 aria-hidden="true" className="animate-spin" />}
+                  {salvandoCompletar ? 'Salvando…' : 'Salvar'}
+                </Button>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog>
+
         <AlertDialog open={Boolean(excluir)} onOpenChange={(v) => !v && setExcluir(null)}>
           <AlertDialogContent>
             <AlertDialogHeader>
@@ -513,7 +718,9 @@ export default function Cartoes({ dados, mes, onMes }: Props) {
               <div
                 key={c.id}
                 className="group relative cursor-pointer rounded-2xl p-5 text-white shadow transition-transform hover:scale-[1.01] focus-within:ring-2 focus-within:ring-ring"
-                style={{ background: `linear-gradient(135deg, ${c.cor}, ${c.cor}cc)` }}
+                style={{
+                  background: `linear-gradient(135deg, ${corDoCartao(c)}, ${corDoCartao(c)}cc)`,
+                }}
               >
                 <button
                   type="button"
@@ -529,6 +736,17 @@ export default function Cartoes({ dados, mes, onMes }: Props) {
                   {[c.titular, c.final ? 'final ' + c.final : ''].filter(Boolean).join(' · ') ||
                     'titular e final não informados'}
                 </p>
+                {pendencias(c).length > 0 && (
+                  <button
+                    type="button"
+                    className="relative mt-1.5 inline-flex items-center gap-1 rounded-full bg-white/20 px-2 py-0.5 text-[11px] font-semibold ring-1 ring-inset ring-white/40 hover:bg-white/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                    onClick={() => abrirCompletar(c)}
+                    aria-label={`Completar cadastro de ${c.nome}: falta ${pendencias(c).join(', ')}`}
+                  >
+                    <AlertCircle aria-hidden="true" className="size-3" />
+                    Completar cadastro · falta {pendencias(c).join(', ')}
+                  </button>
+                )}
                 <p className="relative mt-2 text-2xl font-bold tabular-nums">{moeda(disponivel)}</p>
                 <p className="relative text-xs opacity-80">disponível de {moeda(c.limite_total)}</p>
                 <p className="relative mt-1 text-sm font-medium opacity-95">
