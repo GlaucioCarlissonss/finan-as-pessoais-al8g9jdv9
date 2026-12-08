@@ -5,21 +5,20 @@
 //    dia_consumo <= dia_fechamento do cartão, cai no mês do consumo; se maior,
 //    no mês seguinte."
 //
-// Por que separar:
-//   `data` era o dia da compra E a competência ao mesmo tempo. Quando a compra
-//   caía depois do fechamento, a fatura e o mês do lançamento discordavam e a
-//   tela não tinha como mostrar "compra em 30/11, fatura de dezembro".
+// Por que separar: `data` era o dia da compra E a competência ao mesmo tempo.
+// Compra feita depois do fechamento deixava a fatura e o mês do lançamento
+// discordando, e a tela não tinha como mostrar "compra em 30/11, fatura de
+// dezembro".
 //
-// O que este arquivo faz:
-//   1. cria `data_consumo` (date, opcional);
-//   2. guarda em `data_consumo` a data que cada lançamento tinha;
-//   3. reescreve `data` para o dia 1º do mês de competência;
-//   4. preenche parcela_num / parcela_total / parcela_texto a partir do texto
-//      que já existia na observação ("Fatura 12/2026 · parcela 11/12"), e
-//      valor_total_compra = parcela × valor da parcela.
+// Passos: (1) cria `data_consumo`; (2) copia a data atual para ela; (3) reescreve
+// `data` como o 1º dia do mês de competência; (4) extrai parcela_num,
+// parcela_total, parcela_texto e valor_total_compra do texto que já existia na
+// observação ("Fatura 12/2026 · parcela 11/12").
 //
-// Nada é apagado e é idempotente: `data_consumo` vazia é a marca de "ainda não
-// convertido".
+// Nada é apagado. É idempotente: `data_consumo` vazia = "ainda não convertido".
+// NOTA de SQL: o construtor de query do PocketBase não aceita `UPDATE ... FROM`,
+// por isso a extração da parcela se repete inline (substr/instr) em vez de usar
+// uma subconsulta.
 migrate(
   (app) => {
     const col = app.findCollectionByNameOrId('lancamentos_user')
@@ -41,9 +40,8 @@ migrate(
 
     app.save(col)
 
-    // ---- 2 e 3) data original -> data_consumo; data -> 1º dia da competência
-    // Horário 12:00:00Z é o padrão do app (meia-noite UTC volta um dia em fuso
-    // negativo).
+    // ---- 2 e 3) data -> data_consumo, e data -> 1º dia da competência ----
+    // Compra depois do fechamento do cartão cai no mês seguinte.
     app
       .db()
       .newQuery(
@@ -63,25 +61,52 @@ migrate(
       )
       .execute()
 
-    // ---- 4) parcelas a partir da observação ----
+    // ---- 4a) parcela_num: o número antes da "/" em "parcela 11/12" ----
+    const marca = "substr(observacao, instr(observacao, 'parcela ') + 8)"
     app
       .db()
       .newQuery(
         'UPDATE lancamentos_user ' +
-          'SET parcela_num = CAST(substr(obs2, 1, instr(obs2, "/") - 1) AS INTEGER), ' +
-          '    parcela_total = CAST(substr(obs2, instr(obs2, "/") + 1) AS INTEGER) ' +
-          'FROM (SELECT id AS rid, ' +
-          '             substr(observacao, instr(observacao, "parcela ") + 8) AS obs2 ' +
-          '      FROM lancamentos_user ' +
-          '      WHERE instr(observacao, "parcela ") > 0) AS t ' +
-          'WHERE id = t.rid ' +
-          '  AND parcela_num IS NULL ' +
-          '  AND instr(obs2, "/") > 1 ' +
-          '  AND CAST(substr(obs2, 1, instr(obs2, "/") - 1) AS INTEGER) BETWEEN 1 AND 360 ' +
-          '  AND CAST(substr(obs2, instr(obs2, "/") + 1) AS INTEGER) BETWEEN 1 AND 360',
+          'SET parcela_num = CAST(substr(' +
+          marca +
+          ', 1, instr(' +
+          marca +
+          ", '/') - 1) AS INTEGER) " +
+          "WHERE parcela_num IS NULL AND instr(observacao, 'parcela ') > 0 " +
+          '  AND instr(' +
+          marca +
+          ", '/') > 1 " +
+          '  AND CAST(substr(' +
+          marca +
+          ', 1, instr(' +
+          marca +
+          ", '/') - 1) AS INTEGER) BETWEEN 1 AND 360",
       )
       .execute()
 
+    // ---- 4b) parcela_total: o número depois da "/" ----
+    app
+      .db()
+      .newQuery(
+        'UPDATE lancamentos_user ' +
+          'SET parcela_total = CAST(substr(' +
+          marca +
+          ', instr(' +
+          marca +
+          ", '/') + 1) AS INTEGER) " +
+          "WHERE parcela_total IS NULL AND instr(observacao, 'parcela ') > 0 " +
+          '  AND instr(' +
+          marca +
+          ", '/') > 1 " +
+          '  AND CAST(substr(' +
+          marca +
+          ', instr(' +
+          marca +
+          ", '/') + 1) AS INTEGER) BETWEEN 1 AND 360",
+      )
+      .execute()
+
+    // ---- 4c) "3 de 10" pronto para a tela ----
     app
       .db()
       .newQuery(
@@ -92,8 +117,7 @@ migrate(
       )
       .execute()
 
-    // Valor cheio DERIVADO (parcela × quantidade). Só onde está vazio, para
-    // nunca sobrescrever um total que veio impresso da fatura.
+    // ---- 4d) valor cheio da compra (derivado: parcela × quantidade) ----
     app
       .db()
       .newQuery(
@@ -104,16 +128,7 @@ migrate(
       )
       .execute()
 
-    // Contagem por SQL: campo `date` não aceita filtro com string vazia.
-    const total = app.db().newQuery('SELECT COUNT(*) AS n FROM lancamentos_user').one().getInt('n')
-    const convertidos = app
-      .db()
-      .newQuery('SELECT COUNT(*) AS n FROM lancamentos_user WHERE data_consumo IS NOT NULL')
-      .one()
-      .getInt('n')
-    console.log(
-      '[0041] ' + convertidos + ' de ' + total + ' lançamentos com data_consumo e competência',
-    )
+    console.log('[0041] data_consumo, competencia e parcelas aplicados')
   },
   (app) => {
     // Rollback devolve a data original de quem foi convertido. `data_consumo`
