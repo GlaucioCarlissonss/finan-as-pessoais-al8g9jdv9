@@ -14,8 +14,9 @@
 ///
 /// AUTENTICAÇÃO — secret de serviço, nunca sessão de usuário.
 /// Header `x-service-key` (aceita também `apikey`, o nome que a Evolution já usa).
-/// Valor aceito, nesta ordem: secret CARTOES_SERVICE_KEY (se configurado),
-/// INGEST_KEY, API_N8N_KEY — todos já existentes, nenhum escrito aqui.
+/// Valores aceitos, nesta ordem: secret CARTOES_SERVICE_KEY (se configurado),
+/// FATURA_TOKEN (token do leitor de fatura do 81359), INGEST_KEY, API_N8N_KEY —
+/// todos lidos por NOME do secret; nenhum valor escrito aqui.
 /// Nenhum configurado -> 503 (falha fechada). Chave errada -> 401.
 ///
 /// REGRA DO DONO, literal: mesmo user_id + mesmo `final` = ATUALIZA o que falta
@@ -84,6 +85,10 @@ routerAdd('POST', '/backend/v1/cartoes/garantir', (e) => {
   if (ing !== '') candidatos.push(ing)
   var n8n = segredo('API_N8N_KEY')
   if (n8n !== '') candidatos.push(n8n)
+  // Pedido da DONA (08/12): o hook da fatura dela chama esta rota com o
+  // FATURA_TOKEN que ela já grava. Lido por NOME, valor nunca no código.
+  var fatura = segredo('FATURA_TOKEN')
+  if (fatura !== '') candidatos.push(fatura)
 
   if (candidatos.length === 0) {
     return e.json(503, { ok: false, erro: 'nenhum secret de servico configurado' })
