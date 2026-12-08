@@ -1,7 +1,16 @@
 /* Página Início (Dashboard), visual Mobills: seletor de mês no topo,
    4 cards com ícones coloridos, donuts de despesas/receitas por categoria
-   e blocos de apoio (lançamentos recentes, orçamentos, "ainda posso gastar"). */
-import { useMemo } from 'react'
+   e blocos de apoio (lançamentos recentes, orçamentos, "ainda posso gastar").
+
+   AJUSTE DE 08/12/2026 (ordem do dono): "os dashboards iniciais ali da tela
+   inicial, o número, eu gostaria que quando eu clicar no card, ele me listasse
+   todos os títulos que estão relacionados àquele número... como se fosse a
+   telinha de lançamentos, só que flutuante."
+
+   Os 4 cards viraram <button> dentro do Card: clicar abre o PainelFlutuante com
+   a lista que forma aquele número e o total no rodapé. Se a soma da lista não
+   fechar com o card, o painel avisa em vez de esconder. */
+import { useMemo, useState } from 'react'
 import type { useDados } from '@/hooks/useDados'
 import { deslocarMes, moeda, nomeMes, rotuloMesCurto, semaforo } from '@/lib/format'
 import { saldoTotal } from '@/hooks/useDados'
@@ -32,6 +41,7 @@ import {
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { LinhaLancamento } from '@/components/pecas'
+import { PainelFlutuante, type Painel } from '@/components/PainelInicio'
 
 type Props = {
   dados: ReturnType<typeof useDados>
@@ -49,6 +59,7 @@ function mesesAnteriores(mes: string): string[] {
 
 export default function Dashboard({ dados, mes, onMes, onEditar }: Props) {
   const { lancamentos, contas, cartoes, orcamentos, categorias } = dados
+  const [painel, setPainel] = useState<Painel | null>(null)
 
   const doMes = useMemo(() => lancamentos.filter((l) => l.data.startsWith(mes)), [lancamentos, mes])
 
@@ -128,6 +139,23 @@ export default function Dashboard({ dados, mes, onMes, onEditar }: Props) {
   /* Últimos lançamentos: 5 mais recentes (de qualquer mês). */
   const ultimos = useMemo(() => lancamentos.slice(0, 5), [lancamentos])
 
+  /* O que o painel flutuante mostra ao clicar num card (ordem do dono, 08/12).
+     Cada card abre a lista dos lançamentos que FORMAM aquele número. */
+  const painelDados = useMemo(() => {
+    if (!painel) return { lista: [] as Lancamento[], total: 0 }
+    if (painel.tipo === 'receitas') return { lista: receitas, total: totalReceitas }
+    if (painel.tipo === 'despesas') return { lista: despesas, total: totalDespesas }
+    if (painel.tipo === 'cartao') {
+      const noCartao = doMes.filter((l) => l.cartao_id && l.tipo === 'despesa')
+      return { lista: noCartao, total: noCartao.reduce((s, l) => s + l.valor, 0) }
+    }
+    const doSaldo = [...doMes].sort((a, b) => a.data.localeCompare(b.data))
+    return {
+      lista: doSaldo,
+      total: doSaldo.reduce((s, l) => s + (l.tipo === 'receita' ? l.valor : -l.valor), 0),
+    }
+  }, [painel, receitas, despesas, doMes, totalReceitas, totalDespesas])
+
   return (
     <div className="space-y-6 p-4 md:p-6">
       {/* Cabeçalho com seletor de mês centralizado */}
@@ -160,63 +188,93 @@ export default function Dashboard({ dados, mes, onMes, onEditar }: Props) {
         </DropdownMenu>
       </div>
 
-      {/* 4 cards de resumo */}
+      {/* 4 cards de resumo — cada um abre a lista que forma o número */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Card className="p-4">
-          <div className="flex items-center gap-2">
-            <span className="flex size-9 items-center justify-center rounded-full bg-emerald-100">
-              <Wallet aria-hidden="true" className="size-5 text-emerald-600" />
-            </span>
-            <p className="text-xs font-medium text-slate-500">Saldo atual</p>
-          </div>
-          <p className="mt-2 text-xl font-bold tabular-nums text-slate-900">{moeda(saldoAtual)}</p>
+        <Card className="p-0">
+          <button
+            type="button"
+            onClick={() => setPainel({ tipo: 'saldo' })}
+            className="w-full rounded-xl p-4 text-left hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            aria-label="Ver os lançamentos que formam o saldo"
+          >
+            <div className="flex items-center gap-2">
+              <span className="flex size-9 items-center justify-center rounded-full bg-emerald-100">
+                <Wallet aria-hidden="true" className="size-5 text-emerald-600" />
+              </span>
+              <p className="text-xs font-medium text-slate-500">Saldo atual</p>
+            </div>
+            <p className="mt-2 text-xl font-bold tabular-nums text-slate-900">
+              {moeda(saldoAtual)}
+            </p>
+          </button>
         </Card>
 
-        <Card className="p-4">
-          <div className="flex items-center gap-2">
-            <span className="flex size-9 items-center justify-center rounded-full bg-sky-100">
-              <ArrowUpCircle aria-hidden="true" className="size-5 text-sky-600" />
-            </span>
-            <p className="text-xs font-medium text-slate-500">Receitas</p>
-          </div>
-          <p className="mt-2 text-xl font-bold tabular-nums text-emerald-600">
-            {moeda(totalReceitas)}
-          </p>
-          <p className="mt-0.5 text-xs text-slate-500">{nomeMes(mes)}</p>
+        <Card className="p-0">
+          <button
+            type="button"
+            onClick={() => setPainel({ tipo: 'receitas' })}
+            className="w-full rounded-xl p-4 text-left hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            aria-label="Ver a lista das receitas do mês"
+          >
+            <div className="flex items-center gap-2">
+              <span className="flex size-9 items-center justify-center rounded-full bg-sky-100">
+                <ArrowUpCircle aria-hidden="true" className="size-5 text-sky-600" />
+              </span>
+              <p className="text-xs font-medium text-slate-500">Receitas</p>
+            </div>
+            <p className="mt-2 text-xl font-bold tabular-nums text-emerald-600">
+              {moeda(totalReceitas)}
+            </p>
+            <p className="mt-0.5 text-xs text-slate-500">{nomeMes(mes)}</p>
+          </button>
         </Card>
 
-        <Card className="p-4">
-          <div className="flex items-center gap-2">
-            <span className="flex size-9 items-center justify-center rounded-full bg-rose-100">
-              <ArrowDownCircle aria-hidden="true" className="size-5 text-rose-600" />
-            </span>
-            <p className="text-xs font-medium text-slate-500">Despesas</p>
-          </div>
-          <p className="mt-2 text-xl font-bold tabular-nums text-rose-600">
-            {moeda(totalDespesas)}
-          </p>
-          <p className="mt-0.5 text-xs text-slate-500">{nomeMes(mes)}</p>
+        <Card className="p-0">
+          <button
+            type="button"
+            onClick={() => setPainel({ tipo: 'despesas' })}
+            className="w-full rounded-xl p-4 text-left hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            aria-label="Ver a lista das despesas do mês"
+          >
+            <div className="flex items-center gap-2">
+              <span className="flex size-9 items-center justify-center rounded-full bg-rose-100">
+                <ArrowDownCircle aria-hidden="true" className="size-5 text-rose-600" />
+              </span>
+              <p className="text-xs font-medium text-slate-500">Despesas</p>
+            </div>
+            <p className="mt-2 text-xl font-bold tabular-nums text-rose-600">
+              {moeda(totalDespesas)}
+            </p>
+            <p className="mt-0.5 text-xs text-slate-500">{nomeMes(mes)}</p>
+          </button>
         </Card>
 
-        <Card className="p-4">
-          <div className="flex items-center gap-2">
-            <span className="flex size-9 items-center justify-center rounded-full bg-violet-100">
-              <CreditCard aria-hidden="true" className="size-5 text-violet-600" />
-            </span>
-            <p className="text-xs font-medium text-slate-500">Cartão de crédito</p>
-          </div>
-          <p className="mt-2 text-xl font-bold tabular-nums text-violet-600">
-            {moeda(faturaAbertaTotal)}
-          </p>
-          <p className="mt-0.5 text-xs text-slate-500">
-            {limiteTotalCartoes > 0
-              ? `${moeda(limiteDisponivelTotal)} livres de ${moeda(limiteTotalCartoes)}`
-              : faturasAbertas.length > 0
-                ? `${faturasAbertas.length === 1 ? 'fatura' : 'faturas'} ${faturasAbertas
-                    .map(rotuloMesCurto)
-                    .join(', ')} em aberto`
-                : 'nenhuma fatura em aberto'}
-          </p>
+        <Card className="p-0">
+          <button
+            type="button"
+            onClick={() => setPainel({ tipo: 'cartao' })}
+            className="w-full rounded-xl p-4 text-left hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            aria-label="Ver os lançamentos do cartão neste mês"
+          >
+            <div className="flex items-center gap-2">
+              <span className="flex size-9 items-center justify-center rounded-full bg-violet-100">
+                <CreditCard aria-hidden="true" className="size-5 text-violet-600" />
+              </span>
+              <p className="text-xs font-medium text-slate-500">Cartão de crédito</p>
+            </div>
+            <p className="mt-2 text-xl font-bold tabular-nums text-violet-600">
+              {moeda(faturaAbertaTotal)}
+            </p>
+            <p className="mt-0.5 text-xs text-slate-500">
+              {limiteTotalCartoes > 0
+                ? `${moeda(limiteDisponivelTotal)} livres de ${moeda(limiteTotalCartoes)}`
+                : faturasAbertas.length > 0
+                  ? `${faturasAbertas.length === 1 ? 'fatura' : 'faturas'} ${faturasAbertas
+                      .map(rotuloMesCurto)
+                      .join(', ')} em aberto`
+                  : 'nenhuma fatura em aberto'}
+            </p>
+          </button>
         </Card>
       </div>
 
@@ -352,6 +410,19 @@ export default function Dashboard({ dados, mes, onMes, onEditar }: Props) {
           </Button>
         </CardContent>
       </Card>
+
+      <PainelFlutuante
+        painel={painel}
+        dados={dados as never}
+        mes={mes}
+        lista={painelDados.lista}
+        total={painelDados.total}
+        onFechar={() => setPainel(null)}
+        onEditar={(l) => {
+          onEditar(l)
+          setPainel(null)
+        }}
+      />
     </div>
   )
 }

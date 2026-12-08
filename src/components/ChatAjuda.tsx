@@ -5,6 +5,12 @@
  *
  * Sem pergunta, a rota devolve a lista das perguntas-chave: é o que aparece ao
  * abrir, para a pessoa reconhecer a dúvida dela em vez de digitar do zero.
+ *
+ * AJUSTE DE 08/12 (ordem do dono): "queria que ficasse só a bolinha ali com a
+ * interrogação mesmo, sem o nome". O botão flutuante era uma pílula com o texto
+ * "Dúvidas desta tela", que cobria conteúdo da tela no celular. Agora é um
+ * círculo de 44 px só com o "?", com o nome acessível no aria-label (leitor de
+ * tela continua ouvindo; quem enxerga vê só o ícone).
  */
 import { useEffect, useRef, useState } from 'react'
 import { useLocation } from 'react-router-dom'
@@ -118,19 +124,20 @@ export function ChatAjuda() {
 
   return (
     <>
-      <Button
+      {/* Bolinha só com o "?" — sem texto visível (ordem do dono, 08/12). */}
+      <button
         type="button"
         onClick={() => setAberto((v) => !v)}
         aria-expanded={aberto}
-        aria-label={aberto ? 'Fechar dúvidas desta tela' : 'Dúvidas desta tela'}
+        aria-label={aberto ? 'Fechar dúvidas desta tela' : `Dúvidas sobre a tela ${tela.nome}`}
+        title={`Dúvidas sobre ${tela.nome}`}
         className={cn(
-          'fixed bottom-20 right-4 z-40 h-11 gap-1.5 rounded-full bg-[#1E2A4A] pl-3 pr-4 text-sm font-semibold text-white shadow-lg hover:bg-[#141C33] md:bottom-6',
+          'fixed bottom-20 right-4 z-40 grid size-11 place-items-center rounded-full bg-[#1E2A4A] text-white shadow-lg transition-colors hover:bg-[#141C33] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4A7EB5] focus-visible:ring-offset-2 md:bottom-6',
           aberto && 'hidden',
         )}
       >
-        <CircleHelp aria-hidden="true" className="size-4" />
-        Dúvidas desta tela
-      </Button>
+        <CircleHelp aria-hidden="true" className="size-5" />
+      </button>
 
       {aberto && (
         <div

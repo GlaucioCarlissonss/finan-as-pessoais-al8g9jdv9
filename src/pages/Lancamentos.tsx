@@ -6,8 +6,14 @@
 
      Data do consumo | Descrição | Categoria | Destino | Parcela | Valor total | Valor
 
-   No celular a tabela continua sendo tabela, com rolagem horizontal: esconder
-   a coluna de parcela era justamente o defeito reclamado. */
+   AJUSTES DE 08/12 (ordem do dono, mais tarde no mesmo dia):
+     - "no mobile fica muito distante, eu tenho que ficar puxando": a tabela de
+       52rem com rolagem horizontal obrigava a arrastar. No celular agora é
+       LISTA DE CARTÕES (uma linha = um cartão, tudo empilhado, sem rolagem
+       lateral); a tabela só aparece de 768 px para cima.
+     - "colocar ordenador, quando clicar no cabeçalho da coluna": cada cabeçalho
+       ordena por aquela coluna, e clicar de novo inverte.
+*/
 import { useMemo, useState } from 'react'
 import { type DadosApp } from '@/hooks/useDados'
 import { remover, type Lancamento } from '@/lib/dados'
@@ -39,15 +45,186 @@ import {
 } from '@/components/ui/select'
 import { deslocarMes } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import { Pencil, Plus, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, ChevronsUpDown, Pencil, Plus, Trash2 } from 'lucide-react'
 
 type Props = { dados: DadosApp; mes: string; onMes: (m: string) => void }
+
+type Coluna = 'consumo' | 'descricao' | 'categoria' | 'destino' | 'parcela' | 'total' | 'valor'
+type Ordem = { coluna: Coluna; desc: boolean }
 
 type LinhaProps = {
   l: Lancamento
   dados: DadosApp
   onEditar: (l: Lancamento) => void
   onExcluir: (l: Lancamento) => void
+}
+
+/** Valor de ordenação de cada coluna. Texto vai em minúsculo sem acento. */
+function chaveOrdenacao(l: Lancamento, coluna: Coluna, dados: DadosApp): string | number {
+  const semAcento = (s: string) =>
+    s
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+  switch (coluna) {
+    case 'consumo':
+      return diaDoConsumo(l) || '0000-00-00'
+    case 'descricao':
+      return semAcento(l.descricao || '')
+    case 'categoria':
+      return semAcento(nomeCategoria(l, dados.categorias).nome)
+    case 'destino':
+      return semAcento(nomeDestino(l, dados.contas, dados.cartoes))
+    case 'parcela':
+      return l.parcela_num ?? 9999
+    case 'total':
+      return valorTotalCompra(l)
+    case 'valor':
+      return l.tipo === 'receita' ? -l.valor : l.valor
+    default:
+      return 0
+  }
+}
+
+function CelulaAcoes({
+  l,
+  cat,
+  onEditar,
+  onExcluir,
+}: {
+  l: Lancamento
+  cat: { nome: string }
+  onEditar: (l: Lancamento) => void
+  onExcluir: (l: Lancamento) => void
+}) {
+  return (
+    <div className="flex justify-end gap-0.5">
+      <Button
+        variant="ghost"
+        size="icon"
+        className="size-8"
+        aria-label={`Editar ${l.descricao || cat.nome}`}
+        onClick={() => onEditar(l)}
+      >
+        <Pencil aria-hidden="true" className="size-4 text-slate-400" />
+      </Button>
+      <Button
+        variant="ghost"
+        size="icon"
+        className="size-8"
+        aria-label={`Excluir ${l.descricao || cat.nome}`}
+        onClick={() => onExcluir(l)}
+      >
+        <Trash2 aria-hidden="true" className="size-4 text-slate-400" />
+      </Button>
+    </div>
+  )
+}
+
+/** Celular: um cartão por lançamento. Nada de rolagem lateral. */
+function CartaoLinha({ l, dados, onEditar, onExcluir }: LinhaProps) {
+  const cat = nomeCategoria(l, dados.categorias)
+  const parcela = textoParcela(l.parcela_num, l.parcela_total)
+  const totalCompra = valorTotalCompra(l)
+  return (
+    <li className="rounded-xl border border-slate-200 bg-white p-3">
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <p className="truncate text-sm font-medium text-slate-900">{l.descricao || cat.nome}</p>
+          <p className="mt-0.5 text-xs text-slate-500">
+            {rotuloData(diaDoConsumo(l))} · {cat.icone} {cat.nome}
+          </p>
+        </div>
+        <p
+          className={cn(
+            'shrink-0 text-sm font-semibold tabular-nums',
+            l.tipo === 'receita' ? 'text-emerald-600' : 'text-rose-600',
+          )}
+        >
+          {l.tipo === 'receita' ? '+' : '−'} {moeda(l.valor)}
+        </p>
+      </div>
+
+      <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
+        <div className="col-span-2 flex items-baseline gap-1">
+          <dt className="text-slate-400">Destino</dt>
+          <dd className="truncate text-slate-600">
+            {nomeDestino(l, dados.contas, dados.cartoes)}
+            {l.cartao_id && (
+              <span className="text-slate-400"> · fatura {rotuloMes(mesFatura(l))}</span>
+            )}
+          </dd>
+        </div>
+        <div className="flex items-baseline gap-1">
+          <dt className="text-slate-400">Parcela</dt>
+          <dd className="tabular-nums text-slate-600">{parcela || 'à vista'}</dd>
+        </div>
+        <div className="flex items-baseline gap-1">
+          <dt className="text-slate-400">Total</dt>
+          <dd className="tabular-nums text-slate-600">
+            {totalCompra > 0 ? moeda(totalCompra) : '—'}
+          </dd>
+        </div>
+      </dl>
+
+      <div className="mt-2 flex items-center justify-between">
+        <div>
+          {!l.pago && (
+            <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700">
+              previsto
+            </span>
+          )}
+          {l.tags && (
+            <span className="ml-1 truncate text-[10px] text-slate-400">
+              {l.tags
+                .split(',')
+                .map((t) => '#' + t.trim())
+                .join(' ')}
+            </span>
+          )}
+        </div>
+        <CelulaAcoes l={l} cat={cat} onEditar={onEditar} onExcluir={onExcluir} />
+      </div>
+    </li>
+  )
+}
+
+function BotaoColuna({
+  coluna,
+  rotulo,
+  ordem,
+  onOrdenar,
+  alinharDireita,
+}: {
+  coluna: Coluna
+  rotulo: string
+  ordem: Ordem
+  onOrdenar: (c: Coluna) => void
+  alinharDireita?: boolean
+}) {
+  const ativa = ordem.coluna === coluna
+  const Icone = !ativa ? ChevronsUpDown : ordem.desc ? ArrowDown : ArrowUp
+  return (
+    <th
+      scope="col"
+      className={cn('py-1.5 pr-3 font-medium', alinharDireita && 'text-right')}
+      aria-sort={ativa ? (ordem.desc ? 'descending' : 'ascending') : 'none'}
+    >
+      <button
+        type="button"
+        onClick={() => onOrdenar(coluna)}
+        className={cn(
+          'inline-flex items-center gap-1 rounded px-1 py-0.5 hover:text-[#1E2A4A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+          ativa && 'text-[#1E2A4A]',
+          alinharDireita && 'flex-row-reverse',
+        )}
+        title={`Ordenar por ${rotulo}`}
+      >
+        {rotulo}
+        <Icone aria-hidden="true" className={cn('size-3', ativa ? 'opacity-100' : 'opacity-40')} />
+      </button>
+    </th>
+  )
 }
 
 function LinhaTabela({ l, dados, onEditar, onExcluir }: LinhaProps) {
@@ -114,26 +291,7 @@ function LinhaTabela({ l, dados, onEditar, onExcluir }: LinhaProps) {
         {l.tipo === 'receita' ? '+' : '−'} {moeda(l.valor)}
       </td>
       <td className="whitespace-nowrap py-1.5 pl-1">
-        <div className="flex justify-end gap-0.5">
-          <Button
-            variant="ghost"
-            size="icon"
-            className="size-8"
-            aria-label={`Editar ${l.descricao || cat.nome}`}
-            onClick={() => onEditar(l)}
-          >
-            <Pencil aria-hidden="true" className="size-4 text-slate-400" />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon"
-            className="size-8"
-            aria-label={`Excluir ${l.descricao || cat.nome}`}
-            onClick={() => onExcluir(l)}
-          >
-            <Trash2 aria-hidden="true" className="size-4 text-slate-400" />
-          </Button>
-        </div>
+        <CelulaAcoes l={l} cat={cat} onEditar={onEditar} onExcluir={onExcluir} />
       </td>
     </tr>
   )
@@ -152,47 +310,101 @@ function Tabela({
   onEditar: (l: Lancamento) => void
   onExcluir: (l: Lancamento) => void
 }) {
+  const [ordem, setOrdem] = useState<Ordem>({ coluna: 'consumo', desc: false })
+
+  const ordenada = useMemo(() => {
+    const copia = [...lista]
+    copia.sort((a, b) => {
+      const ka = chaveOrdenacao(a, ordem.coluna, dados)
+      const kb = chaveOrdenacao(b, ordem.coluna, dados)
+      let r: number
+      if (typeof ka === 'number' && typeof kb === 'number') r = ka - kb
+      else r = String(ka).localeCompare(String(kb), 'pt-BR')
+      return ordem.desc ? -r : r
+    })
+    return copia
+  }, [lista, ordem, dados])
+
+  function ordenar(c: Coluna) {
+    setOrdem((o) => (o.coluna === c ? { coluna: c, desc: !o.desc } : { coluna: c, desc: false }))
+  }
+
   if (lista.length === 0) {
     return <p className="py-6 text-center text-sm text-slate-500">{vazio}</p>
   }
+
   return (
-    <div className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
-      <table className="w-full min-w-[52rem] border-collapse text-left">
-        <thead>
-          <tr className="text-xs font-medium text-slate-500">
-            <th scope="col" className="py-1.5 pr-3 font-medium">
-              Data do consumo
-            </th>
-            <th scope="col" className="py-1.5 pr-3 font-medium">
-              Descrição
-            </th>
-            <th scope="col" className="py-1.5 pr-3 font-medium">
-              Categoria
-            </th>
-            <th scope="col" className="py-1.5 pr-3 font-medium">
-              Conta ou cartão
-            </th>
-            <th scope="col" className="py-1.5 pr-3 font-medium">
-              Parcela
-            </th>
-            <th scope="col" className="py-1.5 pr-3 text-right font-medium">
-              Valor total
-            </th>
-            <th scope="col" className="py-1.5 pr-1 text-right font-medium">
-              Valor
-            </th>
-            <th scope="col" className="py-1.5 pl-1 text-right font-medium">
-              <span className="sr-only">Ações</span>
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {lista.map((l) => (
-            <LinhaTabela key={l.id} l={l} dados={dados} onEditar={onEditar} onExcluir={onExcluir} />
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <>
+      {/* Celular: cartões empilhados, sem rolagem lateral. */}
+      <ul role="list" className="space-y-2 md:hidden">
+        {ordenada.map((l) => (
+          <CartaoLinha key={l.id} l={l} dados={dados} onEditar={onEditar} onExcluir={onExcluir} />
+        ))}
+      </ul>
+
+      {/* De 768 px para cima: tabela com ordenação no cabeçalho. */}
+      <div className="hidden md:block">
+        <table className="w-full border-collapse text-left">
+          <thead>
+            <tr className="text-xs font-medium text-slate-500">
+              <BotaoColuna
+                coluna="consumo"
+                rotulo="Data do consumo"
+                ordem={ordem}
+                onOrdenar={ordenar}
+              />
+              <BotaoColuna
+                coluna="descricao"
+                rotulo="Descrição"
+                ordem={ordem}
+                onOrdenar={ordenar}
+              />
+              <BotaoColuna
+                coluna="categoria"
+                rotulo="Categoria"
+                ordem={ordem}
+                onOrdenar={ordenar}
+              />
+              <BotaoColuna
+                coluna="destino"
+                rotulo="Conta ou cartão"
+                ordem={ordem}
+                onOrdenar={ordenar}
+              />
+              <BotaoColuna coluna="parcela" rotulo="Parcela" ordem={ordem} onOrdenar={ordenar} />
+              <BotaoColuna
+                coluna="total"
+                rotulo="Valor total"
+                ordem={ordem}
+                onOrdenar={ordenar}
+                alinharDireita
+              />
+              <BotaoColuna
+                coluna="valor"
+                rotulo="Valor"
+                ordem={ordem}
+                onOrdenar={ordenar}
+                alinharDireita
+              />
+              <th scope="col" className="py-1.5 pl-1 text-right font-medium">
+                <span className="sr-only">Ações</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {ordenada.map((l) => (
+              <LinhaTabela
+                key={l.id}
+                l={l}
+                dados={dados}
+                onEditar={onEditar}
+                onExcluir={onExcluir}
+              />
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
   )
 }
 
