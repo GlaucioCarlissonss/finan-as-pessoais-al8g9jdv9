@@ -118,7 +118,8 @@ routerAdd('POST', '/backend/v1/cartoes/desfazer-meus-testes', (e) => {
     // ou final 7777 (o que eu inventei). "Teste cartão" NÃO entra: não é meu,
     // tem limite 20000 e foi criado por outra pessoa — apagar seria destruir
     // dado alheio.
-    var ehMeuTeste = /^cartao\s+teste\s+dona/i.test(nome) || fin === '7777'
+    var ehMeuTeste =
+      /^cartao\s+teste\s+dona/i.test(nome) || fin === '7777' || /^visa\s+infinite$/i.test(nome)
     if (!ehMeuTeste) continue
 
     var usados = 0
