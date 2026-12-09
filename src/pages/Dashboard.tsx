@@ -61,14 +61,14 @@ import { PilhaLancamentos } from '@/components/PilhaLancamentos'
 
 /** Qual número do Início foi clicado (cada um abre a lista que o forma). */
 type Painel =
-  | 'renda'
-  | 'devolucoes'
-  | 'despesas'
-  | 'cartao'
-  | 'saldo'
-  | 'resultadoPago'
-  | 'aindaPosso'
-  | `cat:${'despesa' | 'renda'}:${string}`
+  | { tipo: 'renda' }
+  | { tipo: 'devolucoes' }
+  | { tipo: 'despesas' }
+  | { tipo: 'cartao' }
+  | { tipo: 'saldo' }
+  | { tipo: 'resultadoPago' }
+  | { tipo: 'aindaPosso' }
+  | { tipo: 'categoria'; natureza: 'despesa' | 'renda'; categoriaId: string }
 
 type Props = {
   dados: ReturnType<typeof useDados>
@@ -484,7 +484,9 @@ export default function Dashboard({ dados, mes, onMes, onEditar }: Props) {
           dados={despesasPorCategoria}
           config={configDespesas}
           vazio="Nenhuma despesa neste mês."
-          onAbrir={(categoriaId) => setPainel(`cat:despesa:${categoriaId}`)}
+          onAbrir={(categoriaId) =>
+            setPainel({ tipo: 'categoria', natureza: 'despesa', categoriaId })
+          }
         />
         <Donut
           titulo="Renda por categoria"
@@ -492,7 +494,9 @@ export default function Dashboard({ dados, mes, onMes, onEditar }: Props) {
           dados={rendaPorCategoria}
           config={configRenda}
           vazio="Nenhuma renda neste mês."
-          onAbrir={(categoriaId) => setPainel(`cat:renda:${categoriaId}`)}
+          onAbrir={(categoriaId) =>
+            setPainel({ tipo: 'categoria', natureza: 'renda', categoriaId })
+          }
         />
       </div>
 
@@ -579,17 +583,7 @@ export default function Dashboard({ dados, mes, onMes, onEditar }: Props) {
       {/* Pilha flutuante: lista → detalhe → edição, fechando um nível por vez. */}
       <PilhaLancamentos
         aberta={painel !== null}
-        titulo={
-          painel === 'renda'
-            ? 'Renda do mês'
-            : painel === 'devolucoes'
-              ? 'Devoluções e estornos do mês'
-              : painel === 'despesas'
-                ? 'Despesas do mês'
-                : painel === 'cartao'
-                  ? 'Cartão de crédito (fatura atual)'
-                  : 'Lançamentos que formam o saldo'
-        }
+        titulo={painelDados.titulo}
         subtitulo={painelDados.legenda ?? nomeMes(mes)}
         lista={painelDados.lista}
         total={painelDados.total}
