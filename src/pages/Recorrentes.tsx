@@ -14,10 +14,11 @@ import {
   useRecorrentes,
   removerRecorrente,
   atualizarRecorrente,
+  mesDaData,
   type Recorrente,
 } from '@/lib/recorrentes'
 import type { Cartao, Categoria, Conta, Lancamento } from '@/lib/dados'
-import { moeda, rotuloData } from '@/lib/format'
+import { moeda, rotuloData, MESES_ABREV } from '@/lib/format'
 import { useToast } from '@/hooks/use-toast'
 import { SpinnerCentral } from '@/components/SpinnerCentral'
 import { ModalRecorrente } from '@/components/ModalRecorrente'
@@ -48,6 +49,14 @@ import {
   Loader2,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
+
+/** 'mar/2027' de um mês 'AAAA-MM' (cai para a data_inicial quando o mês vem vazio). */
+function rotuloMesLongo(mes: string, dataInicial: string): string {
+  const m = (mes || dataInicial || '').slice(0, 7)
+  const [ano, mm] = m.split('-').map(Number)
+  if (!ano || !mm) return '—'
+  return `${MESES_ABREV[mm - 1]}/${ano}`
+}
 
 const ROTULO_FREQ: Record<Recorrente['frequencia'], string> = {
   semanal: 'Semanal',
@@ -168,13 +177,17 @@ export default function Recorrentes({
       { rotulo: 'Frequência', valor: ROTULO_FREQ[r.frequencia] || r.frequencia },
       { rotulo: 'Conta', valor: nomeConta(r.conta_id) },
       { rotulo: 'Categoria', valor: nomeCategoria(r) },
-      { rotulo: 'Início', valor: rotuloData(r.data_inicial) },
+      {
+        rotulo: 'Início',
+        valor: rotuloMesLongo(r.mes_inicio || mesDaData(r.data_inicial), r.data_inicial),
+      },
+      { rotulo: 'Fim', valor: r.mes_fim ? rotuloMesLongo(r.mes_fim, r.data_inicial) : 'Nunca' },
       {
         rotulo: 'Próxima geração',
         valor: r.ativo
           ? r.proxima_geracao
             ? rotuloData(r.proxima_geracao)
-            : 'Sem próxima geração'
+            : 'Sem próxima geração — a janela de meses terminou'
           : 'Pausado — não gera',
       },
       {
@@ -189,7 +202,7 @@ export default function Recorrentes({
       },
       {
         rotulo: 'Editar',
-        valor: 'Valor, frequência, conta e categoria',
+        valor: 'Valor, frequência, meses de início e fim, conta e categoria',
         onClick: () => {
           setEditando(r)
           setModalAberto(true)
@@ -236,10 +249,11 @@ export default function Recorrentes({
         <CardContent className="flex items-start gap-3 pt-6">
           <CalendarClock aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-emerald-600" />
           <p className="text-sm text-slate-600">
-            Todo dia às <strong>03:17 (UTC)</strong> o sistema gera automaticamente os lançamentos
-            dos modelos ativos cuja data chegou (inclusive os que ficaram para trás). Cada
-            lançamento gerado aparece normalmente em{' '}
-            <span className="font-medium text-slate-800">Lançamentos</span> e nos dashboards,
+            Todo dia às <strong>03:17 (UTC)</strong> o sistema gera os lançamentos dos modelos
+            ativos cuja data chegou, sempre <strong>dentro dos meses de início e fim</strong> de
+            cada modelo (inclusive nos dois; sem mês de fim, continua). Um modelo com início no
+            futuro fica parado até lá. Cada lançamento aparece em{' '}
+            <span className="font-bold text-slate-800">Lançamentos</span> e nos dashboards,
             vinculado ao modelo pelo campo <code className="text-xs">recorrente_id</code>.
           </p>
         </CardContent>
@@ -326,8 +340,13 @@ export default function Recorrentes({
                           </div>
                           <p className="mt-1 truncate text-xs text-slate-500">
                             {ROTULO_FREQ[r.frequencia] || r.frequencia} · {moeda(r.valor)} ·{' '}
-                            {nomeConta(r.conta_id)} · {nomeCategoria(r)} · início{' '}
-                            {rotuloData(r.data_inicial)}
+                            {nomeConta(r.conta_id)} · {nomeCategoria(r)} ·{' '}
+                            {rotuloMesLongo(
+                              r.mes_inicio || mesDaData(r.data_inicial),
+                              r.data_inicial,
+                            )}{' '}
+                            → {r.mes_fim ? rotuloMesLongo(r.mes_fim, r.data_inicial) : 'nunca'} ·
+                            dia {String(r.data_inicial).slice(8, 10)}
                           </p>
                         </div>
                         <ChevronRight
