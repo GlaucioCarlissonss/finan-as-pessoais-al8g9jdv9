@@ -419,6 +419,21 @@ export default function Cartoes({ dados, mes, onMes }: Props) {
           </CardContent>
         </Card>
 
+        <DetalheLancamento
+          lancamento={
+            detalheLanc ? lancamentos.find((x) => x.id === detalheLanc.id) || detalheLanc : null
+          }
+          categorias={categorias}
+          contas={contas}
+          cartoes={cartoes}
+          profundidade={1}
+          onFechar={() => setDetalheLanc(null)}
+          onEditar={(x) => {
+            setEditandoLanc(x)
+            setModalLanc(true)
+          }}
+        />
+
         <ModalLancamento
           aberto={modalLanc}
           onAberto={setModalLanc}
