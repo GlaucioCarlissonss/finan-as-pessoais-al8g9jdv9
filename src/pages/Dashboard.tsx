@@ -60,7 +60,15 @@ import { LinhaLancamento } from '@/components/pecas'
 import { PilhaLancamentos } from '@/components/PilhaLancamentos'
 
 /** Qual número do Início foi clicado (cada um abre a lista que o forma). */
-type Painel = 'renda' | 'devolucoes' | 'despesas' | 'cartao' | 'saldo'
+type Painel =
+  | 'renda'
+  | 'devolucoes'
+  | 'despesas'
+  | 'cartao'
+  | 'saldo'
+  | 'resultadoPago'
+  | 'aindaPosso'
+  | `cat:${'despesa' | 'renda'}:${string}`
 
 type Props = {
   dados: ReturnType<typeof useDados>
@@ -171,6 +179,29 @@ export default function Dashboard({ dados, mes, onMes, onEditar }: Props) {
       return { lista: devolucoes, total: totalDevolucoes, modo: 'sem' as const, ajuste: 0 }
     if (painel === 'despesas')
       return { lista: despesas, total: totalDespesas, modo: 'sem' as const, ajuste: 0 }
+    if (painel === 'resultadoPago') {
+      /* Resultado do mês só com os pagos: renda − despesas. A lista traz os
+         dois lados e o rodapé soma com sinal, fechando com o número do card. */
+      const pagos = doMes.filter((l) => l.pago)
+      const daRenda = pagos.filter((l) => l.tipo === 'receita' && !ehCreditoDeFatura(l))
+      const daDespesa = pagos.filter((l) => l.tipo === 'despesa')
+      return {
+        lista: [...daRenda, ...daDespesa],
+        total: resultadoPago,
+        modo: 'com' as const,
+        ajuste: 0,
+        legenda: `${daRenda.length} receita(s) paga(s) − ${daDespesa.length} despesa(s) paga(s)`,
+      }
+    }
+    if (painel === 'aindaPosso') {
+      return {
+        lista: despesas,
+        total: realizadoTotal,
+        modo: 'sem' as const,
+        ajuste: 0,
+        legenda: `${moeda(realizadoTotal)} de ${moeda(limiteTotal)} · ainda posso gastar ${moeda(aindaPossoGastar)}`,
+      }
+    }
     if (painel === 'cartao') {
       /* A fatura é LÍQUIDA e a lista traz compras e créditos: o rodapé soma o
          crédito com sinal negativo (modo 'com') e fecha com o card. */
@@ -424,8 +455,17 @@ export default function Dashboard({ dados, mes, onMes, onEditar }: Props) {
             <p>renda − despesas = resultado</p>
             <p>
               <strong className="font-semibold text-slate-600">Só lançamentos pagos:</strong>{' '}
-              {moeda(resultadoPago)} · {rotuloCriterio('pagos', resumo)}
-            </p>
+              <button
+                type="button"
+                onClick={() => setPainel('resultadoPago')}
+                aria-label="Ver os lançamentos pagos que formam o resultado do mês"
+                aria-haspopup="dialog"
+                className="rounded font-bold tabular-nums underline decoration-dotted underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                {moeda(resultadoPago)}
+              </button>{' '}
+              · {rotuloCriterio('pagos', resumo)}
+            </p>{' '}
             {devolucoes.length > 0 && (
               <p>
                 {devolucoes.length} crédito(s) da fatura em {nomeMes(mes)} — informativo, não soma
@@ -444,6 +484,7 @@ export default function Dashboard({ dados, mes, onMes, onEditar }: Props) {
           dados={despesasPorCategoria}
           config={configDespesas}
           vazio="Nenhuma despesa neste mês."
+          onAbrir={(categoriaId) => setPainel(`cat:despesa:${categoriaId}`)}
         />
         <Donut
           titulo="Renda por categoria"
@@ -451,6 +492,7 @@ export default function Dashboard({ dados, mes, onMes, onEditar }: Props) {
           dados={rendaPorCategoria}
           config={configRenda}
           vazio="Nenhuma renda neste mês."
+          onAbrir={(categoriaId) => setPainel(`cat:renda:${categoriaId}`)}
         />
       </div>
 
@@ -461,14 +503,18 @@ export default function Dashboard({ dados, mes, onMes, onEditar }: Props) {
             <CardTitle className="text-base">Ainda posso gastar</CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
-            <p
+            <button
+              type="button"
+              onClick={() => setPainel('aindaPosso')}
+              aria-label="Ver os lançamentos que formam o gasto dos orçamentos deste mês"
+              aria-haspopup="dialog"
               className={cn(
-                'text-2xl font-bold tabular-nums',
+                'rounded text-2xl font-bold tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                 aindaPossoGastar >= 0 ? 'text-emerald-600' : 'text-rose-600',
               )}
             >
               {moeda(aindaPossoGastar)}
-            </p>
+            </button>{' '}
             <p className="text-xs text-slate-500">
               {moeda(realizadoTotal)} de {moeda(limiteTotal)} dos orçamentos do mês
             </p>
@@ -562,7 +608,7 @@ export default function Dashboard({ dados, mes, onMes, onEditar }: Props) {
 
 /* ---- Donut de uma natureza por categoria ---- */
 
-type Fatia = { nome: string; valor: number; cor: string }
+type Fatia = { id: string; nome: string; valor: number; cor: string }
 
 function porCategoria(
   lista: Lancamento[],
@@ -576,6 +622,7 @@ function porCategoria(
     if (atual) atual.valor += l.valor
     else {
       mapa.set(chave, {
+        id: chave,
         nome: nomeDe(l.categoria_id),
         valor: l.valor,
         cor: corDaCategoria(chave),
@@ -624,12 +671,15 @@ function Donut({
   dados,
   config,
   vazio,
+  onAbrir,
 }: {
   titulo: string
   total: number
   dados: Fatia[]
   config: ChartConfig
   vazio: string
+  /** Abre a lista da categoria (chave `id`, 'sem' = sem categoria). */
+  onAbrir?: (categoriaId: string) => void
 }) {
   return (
     <Card>
@@ -641,7 +691,18 @@ function Donut({
           <p className="py-8 text-center text-sm text-slate-500">{vazio}</p>
         ) : (
           <>
-            <p className="text-xl font-bold tabular-nums text-slate-900">{moeda(total)}</p>
+            <button
+              type="button"
+              onClick={() => onAbrir?.(dados[0].id)}
+              aria-label={`Ver o detalhamento de ${titulo}`}
+              aria-haspopup="dialog"
+              className="rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <p className="text-xl font-bold tabular-nums text-slate-900">{moeda(total)}</p>
+              <p className="text-[11px] text-slate-500">
+                {dados.length} categoria(s) · toque para abrir
+              </p>
+            </button>
             <div className="mt-2 grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] sm:items-center">
               <div className="relative mx-auto aspect-square w-full max-w-[190px]">
                 <ChartContainer config={config} className="mx-auto aspect-square h-[190px]">
@@ -655,6 +716,11 @@ function Donut({
                       outerRadius="92%"
                       strokeWidth={2}
                       paddingAngle={dados.length > 1 ? 1.5 : 0}
+                      cursor="pointer"
+                      onClick={(_d: unknown, indice: number) => {
+                        const f = dados[indice]
+                        if (f) onAbrir?.(f.id)
+                      }}
                     >
                       {dados.map((f) => (
                         <Cell key={f.nome} fill={f.cor} />
@@ -665,14 +731,26 @@ function Donut({
               </div>
               <ul role="list" className="space-y-1 text-sm">
                 {dados.slice(0, 6).map((f) => (
-                  <li key={f.nome} className="flex items-center gap-2">
-                    <span
-                      aria-hidden="true"
-                      className="size-2.5 shrink-0 rounded-full"
-                      style={{ backgroundColor: f.cor }}
-                    />
-                    <span className="min-w-0 flex-1 truncate text-slate-600">{f.nome}</span>
-                    <span className="shrink-0 tabular-nums text-slate-500">{moeda(f.valor)}</span>
+                  <li key={f.nome}>
+                    <button
+                      type="button"
+                      onClick={() => onAbrir?.(f.id)}
+                      aria-label={`Ver os lançamentos de ${f.nome} (${moeda(f.valor)})`}
+                      aria-haspopup="dialog"
+                      className="flex w-full items-center gap-2 rounded px-1 py-0.5 text-left hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="size-2.5 shrink-0 rounded-full"
+                        style={{ backgroundColor: f.cor }}
+                      />
+                      <span className="min-w-0 flex-1 truncate text-slate-600">{f.nome}</span>
+                      <span className="shrink-0 tabular-nums text-slate-500">{moeda(f.valor)}</span>
+                      <ChevronRight
+                        aria-hidden="true"
+                        className="size-3.5 shrink-0 text-slate-300"
+                      />
+                    </button>
                   </li>
                 ))}
                 {dados.length > 6 && (
