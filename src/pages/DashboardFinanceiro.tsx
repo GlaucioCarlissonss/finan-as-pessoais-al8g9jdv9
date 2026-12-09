@@ -13,10 +13,17 @@
    isso, mostrando também o resultado "só pagos" para ninguém achar que um dos
    dois números está errado.
 
-   TELA FLUTUANTE EMPILHADA (pedido repetido do dono): cada card deste painel
-   abre a lista que forma o número, por cima da tela, com o detalhe do
-   lançamento e a edição por cima disso — mesmo componente de Início e
-   Lançamentos (PilhaLancamentos).
+   PILHA DE PAINÉIS (pedido do dono, 09/12/2026): "todo gráfico, todo número,
+   seja clicável e abra a tela flutuante com o detalhamento da informação" e
+   "ao fechar volte para a tela anterior, e não a inicial". Nesta tela abrem a
+   pilha:
+     · os 4 cards de KPI (mensal e anual);
+     · o número "só pagos" da faixa de critério;
+     · o total de CADA fonte nas sanfonas e cada lançamento dentro delas;
+     · CADA célula da matriz anual (mês e coluna Total), de fonte e de total.
+   O motor é um só: `Camada` (profundidade/Esc/foco) + `PilhaInfo` (composição
+   do número) + `PilhaLancamentos` (lista → detalhe → edição). Nada de pilha
+   própria por tela.
 
    FONTE das sanfonas: cartão quando a linha é de cartão, conta quando não é.
    Agrupar por conta juntava 6 cartões em "Conta corrente" (09/12/2026). */
@@ -28,8 +35,9 @@ import { moeda, rotuloMes } from '@/lib/format'
 import { ehCreditoDeFatura } from '@/lib/ajustes'
 import { Kpi } from '@/components/pecas'
 import { ItemFonte } from '@/components/ItemFonte'
-import { TabelaAnual, MatrizSkeleton } from '@/components/TabelaAnual'
+import { TabelaAnual, MatrizSkeleton, type CelulaAnual } from '@/components/TabelaAnual'
 import { PilhaLancamentos } from '@/components/PilhaLancamentos'
+import { PilhaInfo, type ItemInfo } from '@/components/PilhaInfo'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -45,6 +53,47 @@ import { Inbox } from 'lucide-react'
 import { listar, listarLancamentos } from '@/lib/dados'
 import type { Cartao, Categoria, Conta, Lancamento } from '@/lib/dados'
 
+type Catalogo = {
+  categorias: Categoria[]
+  contas: Conta[]
+  cartoes: Cartao[]
+  lancamentos: Lancamento[]
+}
+
+const CATALOGO_VAZIO: Catalogo = { categorias: [], contas: [], cartoes: [], lancamentos: [] }
+
+/** Natureza de um número nesta tela. */
+type NaturezaCard = 'renda' | 'devolucoes' | 'despesas' | 'resultado' | 'saldo'
+
+/** Chave da fonte de um lançamento — a mesma do hook do grid. */
+function fonteDe(l: Lancamento): string {
+  if (l.cartao_id) return `cartao:${l.cartao_id}`
+  if (l.conta_id) return `conta:${l.conta_id}`
+  return 'sem-fonte'
+}
+
+function daNatureza(l: Lancamento, n: NaturezaCard): boolean {
+  if (n === 'despesas') return l.tipo === 'despesa'
+  if (n === 'devolucoes') return ehCreditoDeFatura(l)
+  if (n === 'renda') return l.tipo === 'receita' && !ehCreditoDeFatura(l)
+  return true
+}
+
+/** O que está aberto na pilha desta tela. */
+type Alvo =
+  | { tipo: 'composicao'; titulo: string; subtitulo: string; itens: ItemInfo[]; rodape: string }
+  | {
+      tipo: 'lista'
+      titulo: string
+      subtitulo: string
+      lista: Lancamento[]
+      total: number
+      modo: 'com' | 'sem'
+      ajuste?: number
+    }
+  | { tipo: 'lancamento'; id: string }
+  | null
+
 function SanfonaSkeleton() {
   return (
     <div className="space-y-2">
@@ -55,82 +104,12 @@ function SanfonaSkeleton() {
   )
 }
 
-function Secao({
-  titulo,
-  grupos,
-  tipo,
-  vazio = 'Nenhum lançamento neste mês.',
-  nota,
-}: {
-  titulo: string
-  grupos: GrupoFonte[]
-  tipo: 'receita' | 'despesa'
-  vazio?: string
-  nota?: string
-}) {
-  return (
-    <section aria-label={titulo}>
-      <h2 className="mb-2 text-sm font-semibold text-slate-700">{titulo}</h2>
-      {nota && <p className="-mt-1 mb-2 text-xs text-slate-500">{nota}</p>}
-      {grupos.length === 0 ? (
-        <p className="rounded-lg border border-dashed border-slate-200 bg-white px-3 py-4 text-center text-sm text-slate-500">
-          {vazio}
-        </p>
-      ) : (
-        <div className="space-y-2">
-          {grupos.map((g) => (
-            <ItemFonte key={`${tipo}-${g.id}`} grupo={g} tipo={tipo} />
-          ))}
-        </div>
-      )}
-    </section>
-  )
-}
-
-/** KPI clicável: abre a lista dos lançamentos que formam o número. */
-function KpiAberto({
-  titulo,
-  valor,
-  destaque,
-  sub,
-  rotuloAbrir,
-  onClick,
-}: {
-  titulo: string
-  valor: string
-  destaque?: 'verde' | 'vermelho' | 'neutro'
-  sub?: string
-  rotuloAbrir: string
-  onClick: () => void
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-label={rotuloAbrir}
-      aria-haspopup="dialog"
-      className="rounded-xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-    >
-      <Kpi titulo={titulo} valor={valor} destaque={destaque} sub={sub} />
-    </button>
-  )
-}
-
-type Catalogo = {
-  categorias: Categoria[]
-  contas: Conta[]
-  cartoes: Cartao[]
-  lancamentos: Lancamento[]
-}
-
-const CATALOGO_VAZIO: Catalogo = { categorias: [], contas: [], cartoes: [], lancamentos: [] }
-
 export default function DashboardFinanceiro() {
   const grid = useFinanceiroGrid()
   const { toast } = useToast()
   const [visao, setVisao] = useState<Visao>('mensal')
   /* Painel flutuante empilhado (pedido repetido do dono). */
-  const [painel, setPainel] = useState<'renda' | 'devolucoes' | 'despesas' | null>(null)
+  const [alvo, setAlvo] = useState<Alvo>(null)
   const [catalogo, setCatalogo] = useState<Catalogo>(CATALOGO_VAZIO)
 
   /* Catálogo para o detalhe/edição dentro da pilha. Carregado da mesma camada
@@ -182,80 +161,305 @@ export default function DashboardFinanceiro() {
   /* Resultado = renda − despesas. Devoluções NÃO somam (regra do dono). */
   const resultado = anual ? grid.anual.saldo : grid.resultadoMes
 
-  const doMes = catalogo.lancamentos.filter((l) => l.data.slice(0, 7) === grid.mes)
-  const listaRenda = doMes.filter((l) => l.tipo === 'receita' && !ehCreditoDeFatura(l))
-  const listaDevolucoes = doMes.filter((l) => ehCreditoDeFatura(l))
-  const listaDespesas = doMes.filter((l) => l.tipo === 'despesa')
-
-  const cartoesResumo = (
-    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-      <Kpi titulo="Renda" valor={moeda(renda)} destaque="verde" />
-      <Kpi
-        titulo="Devoluções e estornos"
-        valor={moeda(devolucoes)}
-        destaque="neutro"
-        sub="fora do resultado"
-      />
-      <Kpi
-        titulo="Despesas"
-        valor={moeda(despesas)}
-        destaque="vermelho"
-        sub={anual ? 'lançamentos do ano' : 'pagos + previstos do mês'}
-      />
-      <Kpi
-        titulo="Resultado"
-        valor={moeda(resultado)}
-        destaque={resultado >= 0 ? 'verde' : 'vermelho'}
-        sub={anual ? 'renda − despesas' : grid.criterio}
-      />
-    </div>
+  /* Listas-base: do mês ou do ano inteiro, conforme a visão. */
+  const noPeriodo = catalogo.lancamentos.filter((l) =>
+    anual ? l.data.slice(0, 4) === grid.ano : l.data.slice(0, 7) === grid.mes,
   )
+  const listaRenda = noPeriodo.filter((l) => daNatureza(l, 'renda'))
+  const listaDevolucoes = noPeriodo.filter((l) => daNatureza(l, 'devolucoes'))
+  const listaDespesas = noPeriodo.filter((l) => daNatureza(l, 'despesas'))
+  const listaPagos = noPeriodo.filter((l) => l.pago)
+  const rotuloEscopo = anual ? `Ano ${grid.ano}` : rotuloMes(grid.mes)
 
-  /* Mesmos quatro números, clicáveis (pedido repetido do dono: todo número e
-     todo gráfico abre a tela flutuante empilhada). */
-  const cartoesResumoAbertos = (
+  const tituloDe = (n: NaturezaCard) =>
+    ({
+      renda: 'Renda',
+      devolucoes: 'Devoluções e estornos',
+      despesas: 'Despesas',
+      resultado: 'Resultado',
+      saldo: 'Resultado',
+    })[n]
+
+  const listaDe = (n: NaturezaCard) =>
+    n === 'renda'
+      ? listaRenda
+      : n === 'devolucoes'
+        ? listaDevolucoes
+        : n === 'despesas'
+          ? listaDespesas
+          : [...listaRenda, ...listaDespesas]
+
+  /* Abre a LISTA de uma natureza (nível 1 = a lista que forma o número). */
+  function abrirLista(n: NaturezaCard, escopo = rotuloEscopo) {
+    const lista = listaDe(n)
+    setAlvo({
+      tipo: 'lista',
+      titulo: `${tituloDe(n)} · ${escopo}`,
+      subtitulo: `${lista.length} lançamento(s)`,
+      lista,
+      total:
+        n === 'renda'
+          ? renda
+          : n === 'devolucoes'
+            ? devolucoes
+            : n === 'despesas'
+              ? despesas
+              : resultado,
+      modo: n === 'renda' || n === 'devolucoes' || n === 'despesas' ? 'sem' : 'com',
+    })
+  }
+
+  /* Abre a COMPOSIÇÃO do resultado (renda − despesas), com cada parcela
+     levando à lista dela no nível 2. "Resultado" não é soma de uma lista. */
+  function abrirResultado(escopo = rotuloEscopo) {
+    setAlvo({
+      tipo: 'composicao',
+      titulo: `Resultado de ${escopo}`,
+      subtitulo: 'renda − despesas (devoluções ficam fora)',
+      itens: [
+        {
+          rotulo: 'Renda',
+          valor: moeda(renda),
+          cor: 'receita',
+          total: renda,
+          lista: listaRenda,
+          modo: 'sem',
+          nota: `${listaRenda.length} lançamento(s) · não inclui estorno nem desconto`,
+        },
+        {
+          rotulo: 'Despesas',
+          valor: `− ${moeda(despesas)}`,
+          cor: 'despesa',
+          total: -despesas,
+          lista: listaDespesas,
+          modo: 'com',
+          nota: `${listaDespesas.length} lançamento(s)`,
+        },
+        {
+          rotulo: 'Resultado',
+          valor: moeda(renda - despesas),
+          cor: renda - despesas >= 0 ? 'receita' : 'despesa',
+          nota: 'renda − despesas',
+        },
+        {
+          rotulo: 'Devoluções e estornos (informativo)',
+          valor: moeda(devolucoes),
+          cor: 'neutro',
+          total: devolucoes,
+          lista: listaDevolucoes,
+          modo: 'sem',
+          nota: 'abatimento de fatura · NÃO entra no resultado',
+        },
+      ],
+      rodape:
+        'Resultado = renda − despesas. Estorno e desconto de fatura abatem a dívida do cartão: aparecem aqui, mas não somam.',
+    })
+  }
+
+  /* Abre o total de uma fonte (sanfona) no mês. */
+  function abrirFonte(g: GrupoFonte, tipo: 'receita' | 'despesa') {
+    const lista = noPeriodo
+      .filter((l) => fonteDe(l) === g.id)
+      .filter((l) => (tipo === 'receita' ? l.tipo === 'receita' : l.tipo === 'despesa'))
+      .sort((a, b) => a.data.localeCompare(b.data))
+    setAlvo({
+      tipo: 'lista',
+      titulo: `${g.nome} · ${rotuloEscopo}`,
+      subtitulo: `${tipo === 'receita' ? 'créditos' : 'lançamentos'} · ${lista.length} item(ns)`,
+      lista,
+      total: g.total,
+      modo: tipo === 'receita' ? 'sem' : 'sem',
+    })
+  }
+
+  /* Abre uma célula da matriz anual: o mês (ou o ano inteiro) daquela natureza
+     e, quando há fonte, restrito à fonte. */
+  function abrirCelula(c: CelulaAnual) {
+    const mes = c.indiceMes === null ? null : String(c.indiceMes + 1).padStart(2, '0')
+    const escopo = mes ? `${mes}/${grid.ano}` : `Ano ${grid.ano}`
+    const doAno = catalogo.lancamentos.filter((l) => l.data.slice(0, 4) === grid.ano)
+    const doMes = mes ? doAno.filter((l) => l.data.slice(5, 7) === mes) : doAno
+    const daFonte = c.fonteId ? doMes.filter((l) => fonteDe(l) === c.fonteId) : doMes
+
+    const nat: NaturezaCard =
+      c.natureza === 'devolucao'
+        ? 'devolucoes'
+        : c.natureza === 'despesa'
+          ? 'despesas'
+          : c.natureza === 'saldo'
+            ? 'resultado'
+            : 'renda'
+
+    const somar = (ls: Lancamento[]) => ls.reduce((s, l) => s + l.valor, 0)
+    const rendaF = c.natureza === 'saldo' ? daFonte.filter((l) => daNatureza(l, 'renda')) : []
+    const despesaF = c.natureza === 'saldo' ? daFonte.filter((l) => daNatureza(l, 'despesas')) : []
+    const lista =
+      nat === 'resultado' ? [...rendaF, ...despesaF] : daFonte.filter((l) => daNatureza(l, nat))
+    const nome = c.fonteNome ? `${c.fonteNome} · ` : ''
+
+    if (nat === 'resultado') {
+      setAlvo({
+        tipo: 'composicao',
+        titulo: `${nome}Resultado de ${escopo}`,
+        subtitulo: 'renda − despesas',
+        itens: [
+          {
+            rotulo: 'Renda',
+            valor: moeda(somar(rendaF)),
+            cor: 'receita',
+            total: somar(rendaF),
+            lista: rendaF,
+            modo: 'sem',
+            nota: `${rendaF.length} lançamento(s)`,
+          },
+          {
+            rotulo: 'Despesas',
+            valor: `− ${moeda(somar(despesaF))}`,
+            cor: 'despesa',
+            total: -somar(despesaF),
+            lista: despesaF,
+            modo: 'com',
+            nota: `${despesaF.length} lançamento(s)`,
+          },
+          {
+            rotulo: 'Resultado',
+            valor: moeda(somar(rendaF) - somar(despesaF)),
+            cor: somar(rendaF) - somar(despesaF) >= 0 ? 'receita' : 'despesa',
+            nota: 'renda − despesas',
+          },
+        ],
+        rodape: `${escopo}${c.fonteId ? ` · ${c.fonteNome}` : ''}. Toque numa linha para abrir a lista.`,
+      })
+      return
+    }
+
+    setAlvo({
+      tipo: 'lista',
+      titulo: `${nome}${tituloDe(nat)} · ${escopo}`,
+      subtitulo: `${lista.length} lançamento(s)`,
+      lista,
+      total: somar(lista),
+      modo: 'sem',
+    })
+  }
+
+  const cartoesResumo = (comClique: boolean) => (
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-      <KpiAberto
-        titulo="Renda"
-        valor={moeda(renda)}
-        destaque="verde"
-        rotuloAbrir="Ver os lançamentos da renda do mês"
-        onClick={() => setPainel('renda')}
-      />
-      <KpiAberto
-        titulo="Devoluções e estornos"
-        valor={moeda(devolucoes)}
-        destaque="neutro"
-        sub="fora do resultado"
-        rotuloAbrir="Ver os estornos e descontos de fatura do mês"
-        onClick={() => setPainel('devolucoes')}
-      />
-      <KpiAberto
-        titulo="Despesas"
-        valor={moeda(despesas)}
-        destaque="vermelho"
-        sub="pagos + previstos do mês"
-        rotuloAbrir="Ver os lançamentos de despesa do mês"
-        onClick={() => setPainel('despesas')}
-      />
-      <KpiAberto
-        titulo="Resultado"
-        valor={moeda(resultado)}
-        destaque={resultado >= 0 ? 'verde' : 'vermelho'}
-        sub={grid.criterio}
-        rotuloAbrir="Ver as despesas que formam o resultado"
-        onClick={() => setPainel('despesas')}
-      />
+      {comClique ? (
+        <>
+          <KpiAberto
+            titulo="Renda"
+            valor={moeda(renda)}
+            destaque="verde"
+            rotuloAbrir={`Ver os lançamentos da renda de ${rotuloEscopo}`}
+            onClick={() => abrirLista('renda')}
+          />
+          <KpiAberto
+            titulo="Devoluções e estornos"
+            valor={moeda(devolucoes)}
+            destaque="neutro"
+            sub="fora do resultado"
+            rotuloAbrir={`Ver os estornos e descontos de fatura de ${rotuloEscopo}`}
+            onClick={() => abrirLista('devolucoes')}
+          />
+          <KpiAberto
+            titulo="Despesas"
+            valor={moeda(despesas)}
+            destaque="vermelho"
+            sub={anual ? 'lançamentos do ano' : 'pagos + previstos do mês'}
+            rotuloAbrir={`Ver os lançamentos de despesa de ${rotuloEscopo}`}
+            onClick={() => abrirLista('despesas')}
+          />
+          <KpiAberto
+            titulo="Resultado"
+            valor={moeda(resultado)}
+            destaque={resultado >= 0 ? 'verde' : 'vermelho'}
+            sub={anual ? 'renda − despesas' : grid.criterio}
+            rotuloAbrir={`Ver como se forma o resultado de ${rotuloEscopo}`}
+            onClick={() => abrirResultado()}
+          />
+        </>
+      ) : (
+        <>
+          <Kpi titulo="Renda" valor={moeda(renda)} destaque="verde" />
+          <Kpi
+            titulo="Devoluções e estornos"
+            valor={moeda(devolucoes)}
+            destaque="neutro"
+            sub="fora do resultado"
+          />
+          <Kpi
+            titulo="Despesas"
+            valor={moeda(despesas)}
+            destaque="vermelho"
+            sub={anual ? 'lançamentos do ano' : 'pagos + previstos do mês'}
+          />
+          <Kpi
+            titulo="Resultado"
+            valor={moeda(resultado)}
+            destaque={resultado >= 0 ? 'verde' : 'vermelho'}
+            sub={anual ? 'renda − despesas' : grid.criterio}
+          />
+        </>
+      )}
     </div>
   )
 
   /* Rótulo do critério: este painel conta o mês inteiro e o diz; o número
-     "só pagos" fica à vista para o outro número não parecer errado. */
+     "só pagos" fica à vista — e CLICÁVEL — para o outro número não parecer
+     errado e para o dono poder abrir o detalhamento dele também. */
   const faixaCriterio = anual ? null : (
     <p className="rounded-lg border border-sky-100 bg-sky-50 px-3 py-2 text-xs text-sky-900">
       Este painel conta <strong>todos os lançamentos do mês</strong> (pagos e previstos). Só os
-      pagos, o resultado seria <strong>{moeda(grid.resultadoPago)}</strong> — é o número que a tela
-      de Lançamentos mostra.
+      pagos, o resultado seria{' '}
+      <button
+        type="button"
+        onClick={() =>
+          setAlvo({
+            tipo: 'composicao',
+            titulo: `Resultado só dos pagos · ${rotuloMes(grid.mes)}`,
+            subtitulo: 'renda − despesas, contando apenas lançamentos pagos',
+            itens: [
+              {
+                rotulo: 'Renda recebida',
+                valor: moeda(
+                  listaPagos.filter((l) => daNatureza(l, 'renda')).reduce((s, l) => s + l.valor, 0),
+                ),
+                cor: 'receita',
+                total: listaPagos
+                  .filter((l) => daNatureza(l, 'renda'))
+                  .reduce((s, l) => s + l.valor, 0),
+                lista: listaPagos.filter((l) => daNatureza(l, 'renda')),
+                modo: 'sem',
+                nota: `${listaPagos.filter((l) => daNatureza(l, 'renda')).length} receita(s) paga(s)`,
+              },
+              {
+                rotulo: 'Despesas pagas',
+                valor: `− ${moeda(listaPagos.filter((l) => daNatureza(l, 'despesas')).reduce((s, l) => s + l.valor, 0))}`,
+                cor: 'despesa',
+                total: -listaPagos
+                  .filter((l) => daNatureza(l, 'despesas'))
+                  .reduce((s, l) => s + l.valor, 0),
+                lista: listaPagos.filter((l) => daNatureza(l, 'despesas')),
+                modo: 'com',
+                nota: `${listaPagos.filter((l) => daNatureza(l, 'despesas')).length} despesa(s) paga(s)`,
+              },
+              {
+                rotulo: 'Resultado pago',
+                valor: moeda(grid.resultadoPago),
+                cor: grid.resultadoPago >= 0 ? 'receita' : 'despesa',
+                nota: 'renda recebida − despesas pagas',
+              },
+            ],
+            rodape: 'É o número que a tela de Lançamentos mostra. Previstos ficam de fora.',
+          })
+        }
+        aria-haspopup="dialog"
+        className="font-bold tabular-nums underline decoration-dotted underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        {moeda(grid.resultadoPago)}
+      </button>{' '}
+      — é o número que a tela de Lançamentos mostra.
       {grid.devolucoes > 0 && (
         <>
           {' '}
@@ -311,6 +515,11 @@ export default function DashboardFinanceiro() {
         </div>
       </div>
 
+      <p className="rounded-lg border border-sky-100 bg-sky-50 px-3 py-2 text-xs text-sky-900">
+        Toque em qualquer número, valor de fonte ou célula da matriz para abrir o detalhamento por
+        cima desta tela. Ao fechar, você volta para cá com a visão e o período escolhidos.
+      </p>
+
       {anual ? (
         vazioAnual ? (
           <Card className="flex flex-col items-center gap-2 px-6 py-12 text-center">
@@ -331,14 +540,19 @@ export default function DashboardFinanceiro() {
               </div>
             ) : (
               <div className="contents motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-500">
-                {cartoesResumo}
+                {cartoesResumo(true)}
               </div>
             )}
 
             {carregandoAnual ? (
               <MatrizSkeleton />
             ) : (
-              <TabelaAnual ano={grid.ano} anual={grid.anual} />
+              <TabelaAnual
+                ano={grid.ano}
+                anual={grid.anual}
+                onCelula={abrirCelula}
+                onAbrirLancamento={(id) => setAlvo({ tipo: 'lancamento', id })}
+              />
             )}
           </>
         )
@@ -361,7 +575,7 @@ export default function DashboardFinanceiro() {
             </div>
           ) : (
             <div className="motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-500">
-              {cartoesResumoAbertos}
+              {cartoesResumo(true)}
             </div>
           )}
 
@@ -381,6 +595,8 @@ export default function DashboardFinanceiro() {
                   grupos={grid.fontesRenda}
                   tipo="receita"
                   vazio="Nenhuma renda neste mês."
+                  onAbrirFonte={abrirFonte}
+                  onAbrirLancamento={(id) => setAlvo({ tipo: 'lancamento', id })}
                 />
                 <Secao
                   titulo="Devoluções e estornos por cartão"
@@ -388,44 +604,146 @@ export default function DashboardFinanceiro() {
                   tipo="receita"
                   vazio="Nenhum crédito de fatura neste mês."
                   nota="Crédito de fatura (estorno, desconto, cancelamento). Não é receita e não entra no resultado: abate a fatura do cartão."
+                  onAbrirFonte={abrirFonte}
+                  onAbrirLancamento={(id) => setAlvo({ tipo: 'lancamento', id })}
                 />
-                <Secao titulo="Despesas por fonte" grupos={grid.fontesDespesas} tipo="despesa" />
+                <Secao
+                  titulo="Despesas por fonte"
+                  grupos={grid.fontesDespesas}
+                  tipo="despesa"
+                  onAbrirFonte={abrirFonte}
+                  onAbrirLancamento={(id) => setAlvo({ tipo: 'lancamento', id })}
+                />
               </div>
             )}
           </div>
         </>
       )}
 
-      {/* Painel flutuante empilhado sobre o próprio painel. */}
-      <PilhaLancamentos
-        aberta={painel !== null}
-        titulo={
-          painel === 'renda'
-            ? 'Renda do mês'
-            : painel === 'devolucoes'
-              ? 'Devoluções e estornos do mês'
-              : 'Despesas do mês'
-        }
-        subtitulo={
-          painel === 'devolucoes'
-            ? `${rotuloMes(grid.mes)} · fora do resultado`
-            : rotuloMes(grid.mes)
-        }
-        lista={
-          painel === 'renda'
-            ? listaRenda
-            : painel === 'devolucoes'
-              ? listaDevolucoes
-              : listaDespesas
-        }
-        total={painel === 'renda' ? renda : painel === 'devolucoes' ? devolucoes : despesas}
+      {/* Pilha 1: composição de um número (resultado, resultado pago). */}
+      <PilhaInfo
+        aberta={alvo?.tipo === 'composicao'}
+        titulo={alvo?.tipo === 'composicao' ? alvo.titulo : ''}
+        subtitulo={alvo?.tipo === 'composicao' ? alvo.subtitulo : undefined}
+        itens={alvo?.tipo === 'composicao' ? alvo.itens : []}
+        rodape={alvo?.tipo === 'composicao' ? alvo.rodape : undefined}
         categorias={catalogo.categorias}
         contas={catalogo.contas}
         cartoes={catalogo.cartoes}
         lancamentos={catalogo.lancamentos}
         onSalvo={grid.tentarNovamente}
-        onFechar={() => setPainel(null)}
+        onFechar={() => setAlvo(null)}
+      />
+
+      {/* Pilha 2: a lista que forma o número (e o detalhe e a edição por cima). */}
+      <PilhaLancamentos
+        aberta={alvo?.tipo === 'lista'}
+        titulo={alvo?.tipo === 'lista' ? alvo.titulo : ''}
+        subtitulo={alvo?.tipo === 'lista' ? alvo.subtitulo : undefined}
+        lista={alvo?.tipo === 'lista' ? alvo.lista : []}
+        total={alvo?.tipo === 'lista' ? alvo.total : 0}
+        modo={alvo?.tipo === 'lista' ? alvo.modo : 'sem'}
+        ajuste={alvo?.tipo === 'lista' ? alvo.ajuste || 0 : 0}
+        categorias={catalogo.categorias}
+        contas={catalogo.contas}
+        cartoes={catalogo.cartoes}
+        lancamentos={catalogo.lancamentos}
+        onSalvo={grid.tentarNovamente}
+        onFechar={() => setAlvo(null)}
+      />
+
+      {/* Pilha 3: um lançamento específico, aberto direto no detalhe. */}
+      <PilhaLancamentos
+        aberta={alvo?.tipo === 'lancamento'}
+        titulo="Lançamento"
+        lista={
+          alvo?.tipo === 'lancamento' ? catalogo.lancamentos.filter((l) => l.id === alvo.id) : []
+        }
+        total={
+          alvo?.tipo === 'lancamento'
+            ? catalogo.lancamentos.find((l) => l.id === alvo.id)?.valor || 0
+            : 0
+        }
+        modo="sem"
+        abrirDetalhe
+        categorias={catalogo.categorias}
+        contas={catalogo.contas}
+        cartoes={catalogo.cartoes}
+        lancamentos={catalogo.lancamentos}
+        onSalvo={grid.tentarNovamente}
+        onFechar={() => setAlvo(null)}
       />
     </div>
+  )
+}
+
+/** KPI clicável: abre a lista dos lançamentos que formam o número. */
+function KpiAberto({
+  titulo,
+  valor,
+  destaque,
+  sub,
+  rotuloAbrir,
+  onClick,
+}: {
+  titulo: string
+  valor: string
+  destaque?: 'verde' | 'vermelho' | 'neutro'
+  sub?: string
+  rotuloAbrir: string
+  onClick: () => void
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={rotuloAbrir}
+      aria-haspopup="dialog"
+      className="rounded-xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      <Kpi titulo={titulo} valor={valor} destaque={destaque} sub={sub} />
+    </button>
+  )
+}
+
+function Secao({
+  titulo,
+  grupos,
+  tipo,
+  vazio = 'Nenhum lançamento neste mês.',
+  nota,
+  onAbrirFonte,
+  onAbrirLancamento,
+}: {
+  titulo: string
+  grupos: GrupoFonte[]
+  tipo: 'receita' | 'despesa'
+  vazio?: string
+  nota?: string
+  onAbrirFonte?: (g: GrupoFonte, tipo: 'receita' | 'despesa') => void
+  onAbrirLancamento?: (id: string) => void
+}) {
+  return (
+    <section aria-label={titulo}>
+      <h2 className="mb-2 text-sm font-semibold text-slate-700">{titulo}</h2>
+      {nota && <p className="-mt-1 mb-2 text-xs text-slate-500">{nota}</p>}
+      {grupos.length === 0 ? (
+        <p className="rounded-lg border border-dashed border-slate-200 bg-white px-3 py-4 text-center text-sm text-slate-500">
+          {vazio}
+        </p>
+      ) : (
+        <div className="space-y-2">
+          {grupos.map((g) => (
+            <ItemFonte
+              key={`${tipo}-${g.id}`}
+              grupo={g}
+              tipo={tipo}
+              onAbrirValor={() => onAbrirFonte?.(g, tipo)}
+              onAbrirLancamento={onAbrirLancamento}
+            />
+          ))}
+        </div>
+      )}
+    </section>
   )
 }
