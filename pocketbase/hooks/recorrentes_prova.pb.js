@@ -113,16 +113,8 @@ routerAdd(
     var hoje = new Date().toISOString().slice(0, 10)
 
     if (acao === 'ambiente') {
-      var cronRegistrado = false
-      try {
-        var jobs = $app.cron().jobs()
-        for (var i = 0; i < jobs.length; i++) {
-          if (String(jobs[i].id) === 'gerar-recorrentes') cronRegistrado = true
-        }
-      } catch (errCron) {
-        cronRegistrado = 'erro: ' + String(errCron).slice(0, 60)
-      }
-
+      var cronRegistrado =
+        'indeterminado: a API de cron do $app não expõe a lista de jobs; confira skip_cloud_list_logs (source=crons)'
       var total = 0
       var semProxima = 0
       var semMes = 0
