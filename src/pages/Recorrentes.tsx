@@ -1,6 +1,14 @@
 /* Página Recorrentes: modelos de lançamentos automáticos do usuário.
    A geração dos lançamentos é feita pelo cron diário do backend (03:17 UTC,
-   com catch-up); aqui só se gerenciam os modelos. */
+   com catch-up); aqui só se gerenciam os modelos.
+ *
+ * PILHA DE PAINÉIS (ordem do dono, 09/12/2026): o card de cada modelo abre a
+ * FICHA na pilha única — valor, tipo, frequência, conta, categoria, início,
+ * próxima geração e situação. De dentro da ficha: "Lançamentos gerados" abre a
+ * lista dos lançamentos que o modelo criou (PilhaLancamentos, com detalhe e
+ * edição), e "Editar", "Pausar/Ativar" e "Excluir" fazem o que os botões do card
+ * já faziam. Fechar volta um nível por vez, com a lista e a rolagem intactas.
+ */
 import { useMemo, useState } from 'react'
 import {
   useRecorrentes,
@@ -8,11 +16,13 @@ import {
   atualizarRecorrente,
   type Recorrente,
 } from '@/lib/recorrentes'
-import type { Categoria, Conta } from '@/lib/dados'
+import type { Cartao, Categoria, Conta, Lancamento } from '@/lib/dados'
 import { moeda, rotuloData } from '@/lib/format'
 import { useToast } from '@/hooks/use-toast'
 import { SpinnerCentral } from '@/components/SpinnerCentral'
 import { ModalRecorrente } from '@/components/ModalRecorrente'
+import { CamadaDetalhe, type Campo } from '@/components/CamadaDetalhe'
+import { PilhaLancamentos } from '@/components/PilhaLancamentos'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -26,7 +36,17 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
-import { CalendarClock, Pause, Pencil, Play, Plus, Repeat, Trash2, Loader2 } from 'lucide-react'
+import {
+  CalendarClock,
+  ChevronRight,
+  Pause,
+  Pencil,
+  Play,
+  Plus,
+  Repeat,
+  Trash2,
+  Loader2,
+} from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 const ROTULO_FREQ: Record<Recorrente['frequencia'], string> = {
@@ -35,9 +55,21 @@ const ROTULO_FREQ: Record<Recorrente['frequencia'], string> = {
   anual: 'Anual',
 }
 
-type Props = { categorias: Categoria[]; contas: Conta[] }
+type Props = {
+  categorias: Categoria[]
+  contas: Conta[]
+  cartoes?: Cartao[]
+  lancamentos?: Lancamento[]
+  onSalvo?: () => void
+}
 
-export default function Recorrentes({ categorias, contas }: Props) {
+export default function Recorrentes({
+  categorias,
+  contas,
+  cartoes = [],
+  lancamentos = [],
+  onSalvo,
+}: Props) {
   const { recorrentes, estado, recarregar } = useRecorrentes()
   const { toast } = useToast()
   const [modalAberto, setModalAberto] = useState(false)
@@ -46,6 +78,9 @@ export default function Recorrentes({ categorias, contas }: Props) {
   const [alterandoId, setAlterandoId] = useState<string | null>(null)
   // overrides otimistas do campo "ativo", aplicados sobre a lista vinda do hook
   const [ativosOverride, setAtivosOverride] = useState<Record<string, boolean>>({})
+  /* Pilha: ficha do modelo (nível 1) e lançamentos gerados por ele (nível 2). */
+  const [ficha, setFicha] = useState<Recorrente | null>(null)
+  const [verGerados, setVerGerados] = useState(false)
 
   const lista = useMemo(
     () => recorrentes.map((r) => ({ ...r, ativo: ativosOverride[r.id] ?? r.ativo })),
@@ -56,6 +91,12 @@ export default function Recorrentes({ categorias, contas }: Props) {
   const nomeConta = (id: string) => contas.find((c) => c.id === id)?.nome || '—'
   const nomeCategoria = (r: Recorrente) =>
     r.expand?.categoria_id?.nome || categorias.find((c) => c.id === r.categoria_id)?.nome || '—'
+
+  const fichaAtual = ficha ? lista.find((r) => r.id === ficha.id) || ficha : null
+  const gerados = useMemo(
+    () => (fichaAtual ? lancamentos.filter((l) => l.recorrente_id === fichaAtual.id) : []),
+    [fichaAtual, lancamentos],
+  )
 
   async function alternarAtivo(r: Recorrente) {
     if (alterandoId) return
@@ -84,12 +125,94 @@ export default function Recorrentes({ categorias, contas }: Props) {
         delete n[alvo.id]
         return n
       })
+      setFicha(null)
       toast({ title: 'Recorrente excluído.' })
       await recarregar()
     } catch {
       toast({ variant: 'destructive', title: 'Não foi possível excluir o recorrente.' })
     }
   }
+
+  const camposDaFicha = useMemo<Campo[]>(() => {
+    const r = fichaAtual
+    if (!r) return []
+    return [
+      {
+        rotulo: 'Valor',
+        valor: (
+          <span
+            className={cn(
+              'font-semibold tabular-nums',
+              r.tipo === 'receita' ? 'text-emerald-600' : 'text-rose-600',
+            )}
+          >
+            {r.tipo === 'receita' ? '+' : '−'} {moeda(r.valor)}
+          </span>
+        ),
+      },
+      {
+        rotulo: 'Tipo',
+        valor: (
+          <span
+            className={cn(
+              'rounded-full px-2 py-0.5 text-xs font-semibold',
+              r.tipo === 'receita'
+                ? 'bg-emerald-100 text-emerald-700'
+                : 'bg-rose-100 text-rose-700',
+            )}
+          >
+            {r.tipo === 'receita' ? 'Receita' : 'Despesa'}
+          </span>
+        ),
+      },
+      { rotulo: 'Frequência', valor: ROTULO_FREQ[r.frequencia] || r.frequencia },
+      { rotulo: 'Conta', valor: nomeConta(r.conta_id) },
+      { rotulo: 'Categoria', valor: nomeCategoria(r) },
+      { rotulo: 'Início', valor: rotuloData(r.data_inicial) },
+      {
+        rotulo: 'Próxima geração',
+        valor: r.ativo
+          ? r.proxima_geracao
+            ? rotuloData(r.proxima_geracao)
+            : 'Sem próxima geração'
+          : 'Pausado — não gera',
+      },
+      {
+        rotulo: 'Situação',
+        valor: r.ativo ? 'Ativo' : 'Pausado',
+      },
+      {
+        rotulo: 'Lançamentos gerados',
+        valor: `${gerados.length} lançamento(s) vinculados a este modelo`,
+        onClick: gerados.length > 0 ? () => setVerGerados(true) : undefined,
+        rotuloAbrir: 'Ver os lançamentos gerados por este modelo',
+      },
+      {
+        rotulo: 'Editar',
+        valor: 'Valor, frequência, conta e categoria',
+        onClick: () => {
+          setEditando(r)
+          setModalAberto(true)
+        },
+        rotuloAbrir: `Editar ${r.descricao}`,
+      },
+      {
+        rotulo: r.ativo ? 'Pausar' : 'Ativar',
+        valor: r.ativo
+          ? 'Deixa de gerar lançamentos até ser reativado'
+          : 'Volta a gerar os lançamentos na data certa',
+        onClick: () => void alternarAtivo(r),
+        rotuloAbrir: r.ativo ? `Pausar ${r.descricao}` : `Ativar ${r.descricao}`,
+      },
+      {
+        rotulo: 'Excluir',
+        valor: 'Os lançamentos já criados não são apagados',
+        onClick: () => setExcluindo(r),
+        rotuloAbrir: `Excluir ${r.descricao}`,
+      },
+    ]
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fichaAtual, gerados, categorias, contas])
 
   if (estado === 'carregando') return <SpinnerCentral rotulo="Carregando recorrentes…" />
 
@@ -172,33 +295,46 @@ export default function Recorrentes({ categorias, contas }: Props) {
                     )}
                   >
                     <CardContent className="flex flex-col gap-3 px-4 sm:flex-row sm:items-center">
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="truncate text-sm font-semibold text-slate-900">
-                            {r.descricao}
-                          </span>
-                          <Badge
-                            className={cn(
-                              'shrink-0',
-                              r.tipo === 'receita'
-                                ? 'bg-emerald-100 text-emerald-700 hover:bg-emerald-100'
-                                : 'bg-rose-100 text-rose-700 hover:bg-rose-100',
-                            )}
-                          >
-                            {r.tipo === 'receita' ? 'Receita' : 'Despesa'}
-                          </Badge>
-                          {!r.ativo && (
-                            <Badge className="shrink-0 bg-slate-200 text-slate-600 hover:bg-slate-200">
-                              Pausado
+                      {/* O bloco de texto abre a ficha na pilha. */}
+                      <button
+                        type="button"
+                        onClick={() => setFicha(r)}
+                        aria-label={`Ver detalhes de ${r.descricao}`}
+                        aria-haspopup="dialog"
+                        className="flex min-w-0 flex-1 items-center gap-2 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="truncate text-sm font-semibold text-slate-900">
+                              {r.descricao}
+                            </span>
+                            <Badge
+                              className={cn(
+                                'shrink-0',
+                                r.tipo === 'receita'
+                                  ? 'bg-emerald-100 text-emerald-700 hover:bg-emerald-100'
+                                  : 'bg-rose-100 text-rose-700 hover:bg-rose-100',
+                              )}
+                            >
+                              {r.tipo === 'receita' ? 'Receita' : 'Despesa'}
                             </Badge>
-                          )}
+                            {!r.ativo && (
+                              <Badge className="shrink-0 bg-slate-200 text-slate-600 hover:bg-slate-200">
+                                Pausado
+                              </Badge>
+                            )}
+                          </div>
+                          <p className="mt-1 truncate text-xs text-slate-500">
+                            {ROTULO_FREQ[r.frequencia] || r.frequencia} · {moeda(r.valor)} ·{' '}
+                            {nomeConta(r.conta_id)} · {nomeCategoria(r)} · início{' '}
+                            {rotuloData(r.data_inicial)}
+                          </p>
                         </div>
-                        <p className="mt-1 truncate text-xs text-slate-500">
-                          {ROTULO_FREQ[r.frequencia] || r.frequencia} · {moeda(r.valor)} ·{' '}
-                          {nomeConta(r.conta_id)} · {nomeCategoria(r)} · início{' '}
-                          {rotuloData(r.data_inicial)}
-                        </p>
-                      </div>
+                        <ChevronRight
+                          aria-hidden="true"
+                          className="size-4 shrink-0 text-slate-300"
+                        />
+                      </button>
 
                       <div className="flex items-center justify-between gap-2 sm:justify-end">
                         <span className="flex items-center gap-1.5 text-xs text-slate-600">
@@ -257,6 +393,51 @@ export default function Recorrentes({ categorias, contas }: Props) {
           </ul>
         </>
       )}
+
+      {/* Nível 1: a ficha do modelo recorrente. */}
+      <CamadaDetalhe
+        aberta={Boolean(fichaAtual)}
+        titulo={fichaAtual?.descricao || ''}
+        subtitulo={`Recorrente ${fichaAtual ? (ROTULO_FREQ[fichaAtual.frequencia] || '').toLowerCase() : ''}`}
+        destaque={
+          fichaAtual && (
+            <div>
+              <p
+                className={cn(
+                  'text-2xl font-bold tabular-nums',
+                  fichaAtual.tipo === 'receita' ? 'text-emerald-600' : 'text-rose-600',
+                )}
+              >
+                {fichaAtual.tipo === 'receita' ? '+' : '−'} {moeda(fichaAtual.valor)}
+              </p>
+              <p className="text-xs text-slate-500">
+                {ROTULO_FREQ[fichaAtual.frequencia] || fichaAtual.frequencia} ·{' '}
+                {fichaAtual.ativo ? 'ativo' : 'pausado'}
+              </p>
+            </div>
+          )
+        }
+        campos={camposDaFicha}
+        nota="O modelo gera o lançamento na data certa; o valor e a categoria ficam como estão aqui até você editar."
+        onFechar={() => setFicha(null)}
+      />
+
+      {/* Nível 2: os lançamentos que o modelo já gerou. */}
+      <PilhaLancamentos
+        aberta={verGerados}
+        profundidadeBase={2}
+        titulo={`Lançamentos de ${fichaAtual?.descricao || ''}`}
+        subtitulo={`${gerados.length} lançamento(s) gerados por este modelo`}
+        lista={gerados}
+        total={gerados.reduce((s, l) => s + l.valor, 0)}
+        modo="sem"
+        categorias={categorias}
+        contas={contas}
+        cartoes={cartoes}
+        lancamentos={lancamentos}
+        onSalvo={onSalvo}
+        onFechar={() => setVerGerados(false)}
+      />
 
       <ModalRecorrente
         aberto={modalAberto}

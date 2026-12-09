@@ -2,10 +2,23 @@
    Pedido do dono (07/12/2026): a ferramenta de finanças não tinha local de
    conectar/desconectar WhatsApp, e o número terminado em 3990 deixou de
    funcionar. Esta tela mostra o estado real da instância (Evolution), permite
-   conectar pelo QR e desconectar com ciência do que se perde. */
+   conectar pelo QR e desconectar com ciência do que se perde.
+ *
+ * PILHA DE PAINÉIS (ordem do dono, 09/12/2026): esta tela também entra na pilha
+ * única. O card "Conexão do número" — o único card com informação — abre a FICHA
+ * do número na camada 1 (instância, número, estado, o que está valendo). De
+ * dentro da ficha, "Conectar WhatsApp" e "Desconectar" abrem a camada 2 (QR e
+ * ciência), e fechar volta para a ficha, não para o topo da página.
+ *
+ * AS ROTAS NÃO MUDARAM: /backend/v1/whatsapp/conexao,
+ * /backend/v1/whatsapp/conexao/conectar e /backend/v1/whatsapp/conexao/desconectar
+ * continuam com o mesmo método e o mesmo corpo de antes. Isto aqui é só camada
+ * de apresentação.
+ */
 import { useEffect, useState } from 'react'
 import {
   Check,
+  ChevronRight,
   Loader2,
   MessageCircle,
   QrCode,
@@ -14,15 +27,10 @@ import {
   Unplug,
 } from 'lucide-react'
 import pb from '@/lib/pocketbase/client'
+import { Camada } from '@/components/Camada'
+import { CamadaDetalhe, type Campo } from '@/components/CamadaDetalhe'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
 import { cn } from '@/lib/utils'
 
 type Estado = 'carregando' | 'conectado' | 'desconectado' | 'conectando' | 'nao_configurado'
@@ -70,6 +78,9 @@ export default function WhatsAppConexao() {
   const [modalDesconectar, setModalDesconectar] = useState(false)
   const [desconectando, setDesconectando] = useState(false)
   const [ciencia, setCiencia] = useState(false)
+  /* Camada 1 da pilha: a ficha do número. */
+  const [verFicha, setVerFicha] = useState(false)
+  const [verificando, setVerificando] = useState(false)
 
   const carregar = async () => {
     try {
@@ -144,6 +155,54 @@ export default function WhatsAppConexao() {
     }
   }
 
+  async function atualizarEstado() {
+    setVerificando(true)
+    try {
+      await carregar()
+    } finally {
+      setVerificando(false)
+    }
+  }
+
+  const camposDaFicha: Campo[] = [
+    {
+      rotulo: 'Número',
+      valor: numero ? formatarNumero(numero) : 'Nenhum número identificado',
+    },
+    { rotulo: 'Instância', valor: instancia || '—' },
+    {
+      rotulo: 'Estado',
+      valor: (
+        <span className={cn('rounded-full border px-2 py-0.5 text-xs font-semibold', cor[estado])}>
+          {rotulo[estado]}
+        </span>
+      ),
+    },
+    {
+      rotulo: 'O que está valendo',
+      valor: detalhe || 'A conexão está respondendo normalmente.',
+    },
+    {
+      rotulo: 'Conferir de novo',
+      valor: 'Consultar o estado agora no servidor',
+      onClick: () => void atualizarEstado(),
+      rotuloAbrir: 'Atualizar o estado da conexão',
+    },
+    estado === 'conectado'
+      ? {
+          rotulo: 'Desconectar',
+          valor: 'Pare de transformar mensagens em lançamentos',
+          onClick: () => setModalDesconectar(true),
+          rotuloAbrir: 'Desconectar o WhatsApp',
+        }
+      : {
+          rotulo: 'Conectar WhatsApp',
+          valor: 'Ler o QR Code com o celular deste número',
+          onClick: () => void abrirQr(),
+          rotuloAbrir: 'Conectar o WhatsApp pelo QR Code',
+        },
+  ]
+
   return (
     <div className="mx-auto max-w-3xl space-y-6 p-4 sm:p-6">
       <div>
@@ -196,9 +255,29 @@ export default function WhatsAppConexao() {
             </div>
           )}
 
+          {/* O card abre a ficha na pilha (camada 1). Os botões de ação ficam
+              fora do botão; a ficha repete as mesmas ações. */}
+          <button
+            type="button"
+            onClick={() => setVerFicha(true)}
+            aria-label="Ver os detalhes da conexão do WhatsApp"
+            aria-haspopup="dialog"
+            className="flex w-full items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-left hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <div className="min-w-0 flex-1">
+              <p className="text-xs font-medium text-slate-500">Detalhes da conexão</p>
+              <p className="truncate text-sm text-slate-700">
+                {estado === 'conectado'
+                  ? 'Número conectado · mensagens viram lançamentos'
+                  : 'Número sem conexão ativa · toque para ver o estado e conectar'}
+              </p>
+            </div>
+            <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-slate-300" />
+          </button>
+
           {estado === 'conectado' ? (
             <div className="flex flex-wrap items-center gap-2">
-              <Button variant="outline" onClick={() => void carregar()} className="gap-1.5">
+              <Button variant="outline" onClick={() => void atualizarEstado()} className="gap-1.5">
                 <RefreshCw className="size-4" aria-hidden /> Atualizar estado
               </Button>
               <Button
@@ -233,74 +312,87 @@ export default function WhatsAppConexao() {
         </CardContent>
       </Card>
 
-      {/* QR */}
-      <Dialog open={modalQr} onOpenChange={setModalQr}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Conectar {instancia || 'WhatsApp'}</DialogTitle>
-            <DialogDescription>
-              No celular deste número: Aparelhos conectados → Conectar aparelho → aponte a câmera.
-            </DialogDescription>
-          </DialogHeader>
-          {estado === 'conectado' ? (
-            <div className="flex flex-col items-center gap-2 py-6 text-center">
-              <span className="flex size-14 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
-                <Check className="size-7" aria-hidden />
-              </span>
-              <p className="font-bold text-[#2F4676]">WhatsApp conectado!</p>
+      {/* Camada 1: a ficha da conexão. */}
+      <CamadaDetalhe
+        aberta={verFicha}
+        titulo="Conexão do WhatsApp"
+        subtitulo={numero ? formatarNumero(numero) : 'Sem número identificado'}
+        destaque={
+          <div className="flex items-center gap-3">
+            <span
+              className={cn(
+                'flex size-11 items-center justify-center rounded-full',
+                estado === 'conectado'
+                  ? 'bg-emerald-100 text-emerald-700'
+                  : 'bg-slate-100 text-slate-500',
+              )}
+            >
+              <MessageCircle className="size-5" aria-hidden />
+            </span>
+            <div className="min-w-0">
+              <p className="text-base font-semibold text-slate-900">{rotulo[estado]}</p>
+              <p className="text-xs text-slate-500">
+                {numero ? formatarNumero(numero) : 'Nenhum número identificado'}
+                {instancia ? ` · ${instancia}` : ''}
+              </p>
             </div>
-          ) : (
-            <div className="flex flex-col items-center gap-3">
-              <div className="flex size-56 items-center justify-center overflow-hidden rounded-xl bg-[#1E2A4A]">
-                {carregandoQr ? (
-                  <Loader2 className="size-8 animate-spin text-[#E5C05B]" aria-hidden />
-                ) : qr ? (
-                  <img
-                    src={qr}
-                    alt="QR Code do WhatsApp"
-                    className="size-full bg-white object-contain p-2"
-                  />
-                ) : (
-                  <p className="px-4 text-center text-xs text-slate-300">
-                    {erroQr || 'Aguardando o QR Code…'}
-                  </p>
-                )}
-              </div>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => void abrirQr()}
-                className="gap-1.5"
-              >
-                <RefreshCw className="size-3.5" aria-hidden /> Gerar novo QR Code
-              </Button>
-            </div>
-          )}
-        </DialogContent>
-      </Dialog>
+          </div>
+        }
+        campos={camposDaFicha}
+        nota="O estado vem do servidor de conexão a cada consulta; nada aqui é estimado."
+        onFechar={() => setVerFicha(false)}
+      />
 
-      {/* Desconectar — pede ciência */}
-      <Dialog open={modalDesconectar} onOpenChange={setModalDesconectar}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Desconectar o WhatsApp</DialogTitle>
-            <DialogDescription>Ao desconectar, isto deixa de funcionar:</DialogDescription>
-          </DialogHeader>
-          <ul className="space-y-1.5 text-sm text-slate-600" role="list">
-            <li>• Nenhuma mensagem será transformada em lançamento</li>
-            <li>• Você perde as confirmações no WhatsApp até reconectar</li>
-            <li>• Para voltar, será preciso ler o QR Code de novo com o celular</li>
-          </ul>
-          <label className="mt-2 flex items-start gap-2 text-sm text-slate-700">
-            <input
-              type="checkbox"
-              checked={ciencia}
-              onChange={(e) => setCiencia(e.target.checked)}
-              className="mt-0.5 size-4"
-            />
-            <span>Estou ciente e quero desconectar.</span>
-          </label>
-          <div className="mt-3 flex justify-end gap-2">
+      {/* Camada 2a: o QR Code. */}
+      <Camada
+        profundidade={2}
+        titulo={`Conectar ${instancia || 'WhatsApp'}`}
+        subtitulo="Aparelhos conectados → Conectar aparelho → aponte a câmera"
+        rotuloVoltar="Voltar para a conexão"
+        onFechar={() => setModalQr(false)}
+        className="sm:max-w-md"
+      >
+        {estado === 'conectado' ? (
+          <div className="flex flex-col items-center gap-2 py-6 text-center">
+            <span className="flex size-14 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
+              <Check className="size-7" aria-hidden />
+            </span>
+            <p className="font-bold text-[#2F4676]">WhatsApp conectado!</p>
+          </div>
+        ) : (
+          <div className="flex flex-col items-center gap-3">
+            <div className="flex size-56 items-center justify-center overflow-hidden rounded-xl bg-[#1E2A4A]">
+              {carregandoQr ? (
+                <Loader2 className="size-8 animate-spin text-[#E5C05B]" aria-hidden />
+              ) : qr ? (
+                <img
+                  src={qr}
+                  alt="QR Code do WhatsApp"
+                  className="size-full bg-white object-contain p-2"
+                />
+              ) : (
+                <p className="px-4 text-center text-xs text-slate-300">
+                  {erroQr || 'Aguardando o QR Code…'}
+                </p>
+              )}
+            </div>
+            <Button variant="outline" size="sm" onClick={() => void abrirQr()} className="gap-1.5">
+              <RefreshCw className="size-3.5" aria-hidden /> Gerar novo QR Code
+            </Button>
+          </div>
+        )}
+      </Camada>
+
+      {/* Camada 2b: desconectar — pede ciência. */}
+      <Camada
+        profundidade={2}
+        titulo="Desconectar o WhatsApp"
+        subtitulo="Ao desconectar, isto deixa de funcionar:"
+        rotuloVoltar="Voltar para a conexão"
+        onFechar={() => setModalDesconectar(false)}
+        className="sm:max-w-md"
+        rodape={
+          <div className="flex justify-end gap-2">
             <Button variant="outline" onClick={() => setModalDesconectar(false)}>
               Cancelar
             </Button>
@@ -313,8 +405,23 @@ export default function WhatsAppConexao() {
               Desconectar
             </Button>
           </div>
-        </DialogContent>
-      </Dialog>
+        }
+      >
+        <ul className="space-y-1.5 text-sm text-slate-600" role="list">
+          <li>• Nenhuma mensagem será transformada em lançamento</li>
+          <li>• Você perde as confirmações no WhatsApp até reconectar</li>
+          <li>• Para voltar, será preciso ler o QR Code de novo com o celular</li>
+        </ul>
+        <label className="mt-3 flex items-start gap-2 text-sm text-slate-700">
+          <input
+            type="checkbox"
+            checked={ciencia}
+            onChange={(e) => setCiencia(e.target.checked)}
+            className="mt-0.5 size-4"
+          />
+          <span>Estou ciente e quero desconectar.</span>
+        </label>
+      </Camada>
     </div>
   )
 }

@@ -562,7 +562,12 @@ export default function Relatorios({ dados, mes, onMes }: Props) {
             <CardTitle className="text-base">Resumo comparativo</CardTitle>
           </CardHeader>
           <CardContent className="pt-2">
-            <table className="w-full text-sm">
+            <table className="w-full table-fixed text-sm">
+              <colgroup>
+                <col />
+                <col style={{ width: '30%' }} />
+                <col style={{ width: '20%' }} />
+              </colgroup>
               <thead>
                 <tr className="text-left text-xs text-slate-500">
                   <th scope="col" className="py-1 font-medium">

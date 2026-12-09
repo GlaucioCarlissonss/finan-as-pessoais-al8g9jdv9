@@ -85,7 +85,15 @@ function AppInterno() {
           <Route path="/objetivos" element={<Objetivos dados={dados} />} />
           <Route
             path="/recorrentes"
-            element={<Recorrentes categorias={dados.categorias} contas={dados.contas} />}
+            element={
+              <Recorrentes
+                categorias={dados.categorias}
+                contas={dados.contas}
+                cartoes={dados.cartoes}
+                lancamentos={dados.lancamentos}
+                onSalvo={dados.recarregar}
+              />
+            }
           />
           <Route
             path="/relatorios"

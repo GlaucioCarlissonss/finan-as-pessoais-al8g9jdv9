@@ -14,6 +14,14 @@
    número que estava na célula, e não a soma recalculada da lista. Sem isso, um
    dado que chegue entre a montagem da matriz e o clique faz o rodapé discordar
    da célula — que é o defeito que o dono já reclamou ("o rodapé não fecha").
+
+   LARGURA (pedido do dono, 09/12/2026): a matriz tinha `min-w-[900px]` dentro de
+   `overflow-x-auto`, então numa janela de 1.024 px aparecia rolagem horizontal e
+   as colunas de dinheiro ficavam para fora. Agora as larguras são DECIDIDAS
+   (`table-fixed` + `<colgroup>`), o valor entra compacto na célula (`moedaCelula`:
+   "1,2k", "12k") e o número inteiro fica no `title` e no `aria-label`. No desktop
+   a matriz cabe; no celular continua a rolagem, porque 14 colunas não cabem em
+   390 px e esconder mês seria pior que rolar.
  */
 import { useId, useState } from 'react'
 import type { FonteAnual, LancamentoGrid, ResumoAnual } from '@/types/financeiro'
@@ -25,6 +33,22 @@ import { ChevronDown, ChevronRight, Paperclip } from 'lucide-react'
 /** Colunas da matriz: fonte + 12 meses + total. */
 const COLUNAS = 14
 const MESES_MAIUSCULO = MESES_ABREV.map((m) => m.toUpperCase())
+
+/**
+ * Valor de célula da matriz, na largura que existe (14 colunas num cartão).
+ * "R$ 12.345,67" ocupa 78 px e não cabe em 5,6% da largura no desktop; aqui
+ * vira "12k". O valor exato nunca é perdido: vai no `title` e no `aria-label`,
+ * e o painel mostra o número cheio ao abrir.
+ */
+export function moedaCelula(v: number): string {
+  const abs = Math.abs(v)
+  const sinal = v < 0 ? '-' : ''
+  if (abs >= 1000) {
+    const mil = abs / 1000
+    return `${sinal}${mil.toFixed(mil >= 100 ? 0 : 1).replace('.', ',')}k`
+  }
+  return `${sinal}${abs.toFixed(2).replace('.', ',')}`
+}
 
 /** Esqueleto no formato da matriz (estado de carregamento). */
 export function MatrizSkeleton() {
@@ -170,28 +194,25 @@ function LinhaFonteAnual({
   return (
     <tbody className="border-t border-slate-100">
       <tr className="hover:bg-slate-50/70">
-        <th
-          scope="row"
-          className="sticky left-0 z-[1] min-w-[12rem] max-w-[14rem] bg-white p-0 text-left font-normal"
-        >
+        <th scope="row" className="min-w-0 bg-white p-0 text-left font-normal">
           <button
             type="button"
             aria-expanded={aberto}
             aria-controls={aberto ? id : undefined}
             onClick={() => setAberto((a) => !a)}
-            className="flex min-h-[44px] w-full items-center gap-2 px-3 py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+            className="flex min-h-[44px] w-full min-w-0 items-center gap-1.5 px-2 py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
           >
             <ChevronDown
               aria-hidden="true"
               className={cn(
-                'size-4 shrink-0 text-slate-400 transition-transform duration-200 motion-reduce:transition-none',
+                'size-3.5 shrink-0 text-slate-400 transition-transform duration-200 motion-reduce:transition-none',
                 aberto && 'rotate-180',
               )}
             />
-            <span className="min-w-0 flex-1 truncate text-sm font-semibold text-slate-800">
+            <span className="min-w-0 flex-1 truncate text-xs font-semibold text-slate-800">
               {fonte.nome}
             </span>
-            <span className="shrink-0 rounded-full bg-slate-100 px-1.5 text-xs font-medium text-slate-500 tabular-nums">
+            <span className="shrink-0 rounded-full bg-slate-100 px-1.5 text-[10px] font-medium tabular-nums text-slate-500">
               {fonte.quantidade}
             </span>
           </button>
@@ -209,14 +230,15 @@ function LinhaFonteAnual({
                   fonteNome: fonte.nome,
                 })
               }
+              title={`${fonte.nome} em ${MESES_MAIUSCULO[i]}: ${moeda(v)}`}
               aria-label={`Ver ${moeda(v)} de ${fonte.nome} em ${MESES_MAIUSCULO[i]}`}
               aria-haspopup="dialog"
               className={cn(
-                'min-h-[36px] w-full whitespace-nowrap px-2 py-2 text-right tabular-nums hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+                'min-h-[36px] w-full whitespace-nowrap px-0.5 py-2 text-right text-[11px] tabular-nums hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
                 v === 0 ? 'text-slate-300' : CLASSE_VALOR[natureza],
               )}
             >
-              {v === 0 ? '—' : moeda(v)}
+              {v === 0 ? '—' : moedaCelula(v)}
             </button>
           </td>
         ))}
@@ -232,14 +254,15 @@ function LinhaFonteAnual({
                 fonteNome: fonte.nome,
               })
             }
+            title={`${fonte.nome} no ano: ${moeda(fonte.total)}`}
             aria-label={`Ver o total de ${fonte.nome} no ano (${moeda(fonte.total)})`}
             aria-haspopup="dialog"
             className={cn(
-              'min-h-[36px] w-full whitespace-nowrap px-2 py-2 text-right font-bold tabular-nums hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+              'min-h-[36px] w-full whitespace-nowrap px-1 py-2 text-right text-[11px] font-bold tabular-nums hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
               CLASSE_TOTAL[natureza],
             )}
           >
-            {moeda(fonte.total)}
+            {moedaCelula(fonte.total)}
           </button>
         </td>
       </tr>
@@ -281,7 +304,7 @@ function SecaoAnual({
           <th
             scope="colgroup"
             colSpan={COLUNAS}
-            className="px-3 py-2 text-left text-sm font-semibold text-slate-700"
+            className="px-2 py-2 text-left text-xs font-semibold text-slate-700"
           >
             {titulo}
           </th>
@@ -330,7 +353,7 @@ function LinhaTotal({
 }) {
   return (
     <tr className={cn('border-t border-slate-200 font-bold', destaque)}>
-      <th scope="row" className="sticky left-0 z-[1] bg-inherit px-3 py-2 text-left text-sm">
+      <th scope="row" className="min-w-0 truncate bg-inherit px-2 py-2 text-left text-xs">
         {titulo}
       </th>
       {valores.map((v, i) => (
@@ -338,14 +361,15 @@ function LinhaTotal({
           <button
             type="button"
             onClick={() => onCelula?.({ natureza, indiceMes: i, valor: v })}
+            title={`${titulo} em ${MESES_MAIUSCULO[i]}: ${moeda(v)}`}
             aria-label={`Ver ${moeda(v)} de ${titulo} em ${MESES_MAIUSCULO[i]}`}
             aria-haspopup="dialog"
             className={cn(
-              'min-h-[36px] w-full whitespace-nowrap px-2 py-2 text-right tabular-nums hover:bg-white/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+              'min-h-[36px] w-full whitespace-nowrap px-0.5 py-2 text-right text-[11px] tabular-nums hover:bg-white/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
               cor(v),
             )}
           >
-            {moeda(v)}
+            {moedaCelula(v)}
           </button>
         </td>
       ))}
@@ -353,14 +377,15 @@ function LinhaTotal({
         <button
           type="button"
           onClick={() => onCelula?.({ natureza, indiceMes: null, valor: total })}
+          title={`${titulo} no ano: ${moeda(total)}`}
           aria-label={`Ver o total de ${titulo} no ano (${moeda(total)})`}
           aria-haspopup="dialog"
           className={cn(
-            'min-h-[36px] w-full whitespace-nowrap px-2 py-2 text-right font-bold tabular-nums hover:bg-white/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+            'min-h-[36px] w-full whitespace-nowrap px-1 py-2 text-right text-[11px] font-bold tabular-nums hover:bg-white/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
             cor(total),
           )}
         >
-          {moeda(total)}
+          {moedaCelula(total)}
         </button>
       </td>
     </tr>
@@ -385,26 +410,35 @@ export function TabelaAnual({
   onAbrirLancamento?: (id: string) => void
 }) {
   return (
-    <div className="motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-500 overflow-x-auto rounded-lg border border-slate-200 bg-white">
-      <table className="w-full min-w-[900px] border-collapse text-sm">
+    <div className="motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-500 overflow-x-auto rounded-lg border border-slate-200 bg-white md:overflow-x-visible">
+      {/* Larguras DECIDIDAS (table-fixed): fonte 15%, cada mês 5,6%, total
+          10,8% — soma 100%. No celular a tabela ganha largura mínima e rola
+          (14 colunas não cabem em 390 px); no desktop cabe sem rolagem. */}
+      <table className="w-full min-w-[720px] table-fixed border-collapse text-sm md:min-w-0">
         <caption className="sr-only">
           Renda, devoluções, despesas e resultado de {ano} por fonte e por mês. Cada célula abre o
           detalhamento do mês de {ano}.
         </caption>
-        <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+        <colgroup>
+          <col style={{ width: '15%' }} />
+          {MESES_MAIUSCULO.map((m) => (
+            <col key={m} style={{ width: '5.6%' }} />
+          ))}
+          <col style={{ width: '10.8%' }} />
+        </colgroup>
+        <thead className="bg-slate-50 text-[10px] uppercase tracking-wide text-slate-500">
           <tr>
-            <th
-              scope="col"
-              className="sticky left-0 z-[2] bg-slate-50 px-3 py-2 text-left font-semibold"
-            >
-              Fonte <ChevronRight aria-hidden="true" className="inline size-3 text-slate-300" />
+            <th scope="col" className="min-w-0 bg-slate-50 px-2 py-2 text-left font-semibold">
+              <span className="inline-flex items-center gap-1">
+                Fonte <ChevronRight aria-hidden="true" className="size-3 text-slate-300" />
+              </span>
             </th>
             {MESES_MAIUSCULO.map((m) => (
-              <th key={m} scope="col" className="px-2 py-2 text-right font-semibold">
+              <th key={m} scope="col" className="px-0.5 py-2 text-right font-semibold">
                 {m}
               </th>
             ))}
-            <th scope="col" className="px-2 py-2 text-right font-semibold">
+            <th scope="col" className="px-1 py-2 text-right font-semibold">
               Total
             </th>
           </tr>

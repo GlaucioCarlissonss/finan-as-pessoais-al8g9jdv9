@@ -6,10 +6,19 @@
  * lançamento da tabela também são clicáveis e abrem o detalhamento por cima,
  * sem perder a sanfona aberta atrás. Antes só a expansão existia — número
  * nenhum abria a tela flutuante.
+ *
+ * LARGURA (pedido do dono, 09/12/2026): a tabela era `table-layout: auto` dentro
+ * de um `<button>` com `grid` de 5 colunas e uma sexta célula de valor fora do
+ * grid. O resultado é que a coluna "Forma de pagamento" crescia com o texto mais
+ * longo e empurrava Data, Anexo e Valor para a direita. Agora a tabela tem
+ * larguras DECIDIDAS (`table-fixed` + `<colgroup>`): descrição absorve a sobra,
+ * categoria/forma/data/anexo têm largura fixa, e o valor fica ancorado à direita,
+ * como em Lançamentos.
  */
 import { useState } from 'react'
 import type { GrupoFonte } from '@/types/financeiro'
 import { moeda, rotuloData } from '@/lib/format'
+import { Colunas, TABELA_LARGA, CELULA_NUMERO } from '@/components/Tabela'
 import { cn } from '@/lib/utils'
 import { ChevronDown, Paperclip } from 'lucide-react'
 
@@ -89,23 +98,33 @@ export function ItemFonte({ grupo, tipo, onAbrirValor, onAbrirLancamento }: Prop
       >
         <div className="overflow-hidden">
           <div className="border-t border-slate-100 px-3 py-2">
-            {/* Desktop: tabela */}
-            <table className="hidden w-full text-sm md:table">
+            {/* Desktop: tabela com larguras decididas. */}
+            <table className={cn('hidden text-sm md:table', TABELA_LARGA)}>
+              <Colunas
+                larguras={[
+                  undefined,
+                  { width: '16%', oculta: 'hidden xl:table-column' },
+                  { width: '20%' },
+                  { width: '10%', oculta: 'hidden lg:table-column' },
+                  { width: '14%', oculta: 'hidden xl:table-column' },
+                  '14%',
+                ]}
+              />
               <thead>
                 <tr className="text-left text-xs uppercase tracking-wide text-slate-400">
                   <th scope="col" className="py-1.5 pr-2 font-medium">
                     Descrição
                   </th>
-                  <th scope="col" className="py-1.5 pr-2 font-medium">
+                  <th scope="col" className="hidden py-1.5 pr-2 font-medium xl:table-cell">
                     Categoria
                   </th>
                   <th scope="col" className="py-1.5 pr-2 font-medium">
                     Forma de pagamento
                   </th>
-                  <th scope="col" className="py-1.5 pr-2 font-medium">
+                  <th scope="col" className="hidden py-1.5 pr-2 font-medium lg:table-cell">
                     Data
                   </th>
-                  <th scope="col" className="py-1.5 pr-2 font-medium">
+                  <th scope="col" className="hidden py-1.5 pr-2 font-medium xl:table-cell">
                     Anexo
                   </th>
                   <th scope="col" className="py-1.5 text-right font-medium">
@@ -116,37 +135,41 @@ export function ItemFonte({ grupo, tipo, onAbrirValor, onAbrirLancamento }: Prop
               <tbody className="divide-y divide-slate-100">
                 {grupo.lancamentos.map((l) => (
                   <tr key={l.id} className="hover:bg-slate-50/60">
-                    <td className="p-0" colSpan={5}>
+                    <td className="min-w-0 py-1.5 pr-2">
                       <button
                         type="button"
                         onClick={() => onAbrirLancamento?.(l.id)}
                         aria-label={`Ver os detalhes de ${l.descricao || 'lançamento'}`}
                         aria-haspopup="dialog"
-                        className="grid w-full grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 rounded px-0 py-2 text-left text-sm hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        title={l.descricao || '—'}
+                        className="block w-full truncate text-left text-sm text-slate-800 hover:text-emerald-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
-                        <span className="min-w-0 break-words text-slate-800">
-                          {l.descricao || '—'}
-                        </span>
-                        <span className="min-w-0 truncate text-slate-600">{l.categoria}</span>
-                        <span className="min-w-0 truncate text-slate-600">{l.destino}</span>
-                        <span className="whitespace-nowrap text-slate-600">
-                          {rotuloData(l.data)}
-                        </span>
-                        <span className="min-w-0 truncate">
-                          {l.anexo && l.anexoNome ? (
-                            <span className="inline-flex items-center gap-1 text-blue-600">
-                              <Paperclip aria-hidden="true" className="size-3.5 shrink-0" />
-                              <span className="truncate">{l.anexoNome}</span>
-                            </span>
-                          ) : (
-                            <span className="text-slate-300">—</span>
-                          )}
-                        </span>
+                        {l.descricao || '—'}
                       </button>
+                    </td>
+                    <td className="hidden min-w-0 truncate py-1.5 pr-2 text-slate-600 xl:table-cell">
+                      {l.categoria}
+                    </td>
+                    <td className="min-w-0 truncate py-1.5 pr-2 text-slate-600" title={l.destino}>
+                      {l.destino}
+                    </td>
+                    <td className="hidden whitespace-nowrap py-1.5 pr-2 text-slate-600 lg:table-cell">
+                      {rotuloData(l.data)}
+                    </td>
+                    <td className="hidden min-w-0 truncate py-1.5 pr-2 xl:table-cell">
+                      {l.anexo && l.anexoNome ? (
+                        <span className="inline-flex max-w-full items-center gap-1 text-blue-600">
+                          <Paperclip aria-hidden="true" className="size-3.5 shrink-0" />
+                          <span className="truncate">{l.anexoNome}</span>
+                        </span>
+                      ) : (
+                        <span className="text-slate-300">—</span>
+                      )}
                     </td>
                     <td
                       className={cn(
-                        'py-2 text-right font-semibold tabular-nums',
+                        CELULA_NUMERO,
+                        'py-1.5 font-semibold',
                         positivo ? 'text-emerald-600' : 'text-rose-600',
                       )}
                     >

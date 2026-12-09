@@ -58,6 +58,10 @@ export type Lancamento = {
   valor_total_compra?: number
   /** Id da compra parcelada a que esta parcela pertence ('' = sem grupo). */
   grupo_parcela?: string
+  /** Modelo recorrente que gerou este lançamento ('' = manual). */
+  recorrente_id?: string
+  /** De onde o lançamento veio: 'whatsapp', 'importacao' etc. ('' = tela). */
+  fonte?: string
   expand?: {
     categoria_id?: Categoria
     conta_id?: Conta

@@ -283,10 +283,7 @@ export default function Objetivos({ dados }: Props) {
                           {o.prazo && !concluido && ` · até ${formatarData(o.prazo.slice(0, 10))}`}
                         </p>
                       </div>
-                      <ChevronRight
-                        aria-hidden="true"
-                        className="size-4 shrink-0 text-slate-300"
-                      />
+                      <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-slate-300" />
                     </button>
                     <div className="flex shrink-0 gap-0.5">
                       <Button
