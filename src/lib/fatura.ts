@@ -128,9 +128,21 @@ export function faturaDoMes(cartao: Cartao, lancamentos: Lancamento[], mes: stri
   }
 }
 
-/** Mês de competência da fatura que está correndo hoje para este cartão. */
-export function mesDaFaturaAtual(cartao: Pick<Cartao, 'dia_fechamento'>, refISO = hoje()): string {
-  return competenciaDe(refISO, cartao) || mesAtual()
+/**
+ * Mês da fatura em aberto do cartão: o MÊS CORRENTE.
+ *
+ * Não é `competenciaDe(hoje)`: a competência de cada lançamento JÁ ESTÁ GRAVADA
+ * em `data` (migração 0041). Recalcular a competência de hoje devolvia a fatura
+ * do mês SEGUINTE sempre que o dia do mês passasse do fechamento — medido em
+ * 09/12/2026 no Nubank da esposa (fechamento 2): a tela mostrava fatura
+ * R$ 0,00 com R$ 1.994,77 de compras em dezembro. O mês corrente é a fatura que
+ * ainda está aberta; as próximas ficam no seletor de fatura do detalhe.
+ */
+export function mesDaFaturaAtual(
+  _cartao: Pick<Cartao, 'dia_fechamento'>,
+  _refISO = hoje(),
+): string {
+  return mesAtual()
 }
 
 export type PeriodoFatura = { inicio: string; fim: string; mes: string }
