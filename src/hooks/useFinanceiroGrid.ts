@@ -1,18 +1,22 @@
-/* Dashboard Financeiro: grid tipo planilha com sanfonas por fonte (conta).
+/* Dashboard Financeiro: grid tipo planilha com sanfonas por FONTE (cartão ou conta).
    Carrega os dados do usuário, assina realtime de lancamentos_user e agrega
    por fonte dentro do mês escolhido.
 
-   CORREÇÃO DE DINHEIRO (08/12/2026): estorno/desconto de fatura entrava como
-   RECEITA (o crédito chega positivo na fatura e era gravado com tipo receita).
-   Agora as receitas do mês são separadas em RENDA (receita de verdade) e
-   DEVOLUÇÕES/ESTORNOS (crédito da fatura), e o resultado é
-   renda − despesas + devoluções. Nenhum dado é alterado: é classificação de
-   apresentação, vinda de `@/lib/ajustes`. */
+   REGRA DE DINHEIRO (ordem do dono, 09/12/2026): o resultado é BRUTO,
+   renda − despesas. Estorno/desconto de fatura não entra na conta: aparece como
+   linha informativa (Devoluções). Antes a tela somava + devoluções e mostrava
+   −R$ 2.741,40 onde a conta do dono dá −R$ 8.088,62.
+
+   FONTE (defeito de 09/12/2026): as sanfonas agrupavam por `conta_id` e todas as
+   linhas de cartão também carregam a conta padrão — 26 devoluções de 6 cartões
+   apareciam todas em "Conta corrente". Agora a chave é o cartão quando existe. */
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import pb from '@/lib/pocketbase/client'
 import { useRealtime } from '@/hooks/use-realtime'
 import { listar, listarLancamentos, urlAnexo, type Conta, type Lancamento } from '@/lib/dados'
 import { dePocketDate, mesAtual } from '@/lib/format'
+import { nomeDestino } from '@/components/pecas'
+import { nomeDoCartao } from '@/lib/fatura'
 import { ehCreditoDeFatura, resumoPeriodo, rotuloCriterio } from '@/lib/ajustes'
 import type { Categoria, Cartao } from '@/lib/dados'
 import type {
@@ -28,11 +32,14 @@ function nomeCategoriaGrid(l: Lancamento, categorias: Categoria[]): string {
   return categorias.find((c) => c.id === l.categoria_id)?.nome || 'Sem categoria'
 }
 
-/** "Forma de pagamento": o cartão ou a conta do lançamento. */
+/** "Forma de pagamento": o cartão (com o final) ou a conta do lançamento. */
 function nomeDestinoGrid(l: Lancamento, contas: Conta[], cartoes: Cartao[] = []): string {
-  if (l.cartao_id) return cartoes.find((c) => c.id === l.cartao_id)?.nome || 'Cartão'
-  if (l.conta_id) return contas.find((c) => c.id === l.conta_id)?.nome || 'Conta'
-  return '—'
+  /* DEFEITO MEDIDO (09/12/2026, print do dono "QUAL CARTÃO???"): aqui havia uma
+     SEGUNDA implementação de nomeDestino que devolvia só `cartoes.nome` e caía
+     no literal "Cartão" quando o id não estava na lista. O cartao_id existia em
+     284 das 284 despesas de dez/2026 — o dado era descartado na renderização.
+     Agora delega para a peça única, que inclui o final. */
+  return nomeDestino(l, contas, cartoes)
 }
 
 /** URL do anexo de um lançamento (null quando não tem). */
@@ -51,6 +58,32 @@ function anexoNomeDe(l: Lancamento): string | null {
 /** Índice do mês (0 = janeiro) de uma data 'YYYY-MM-DD'. */
 function indiceMes(data: string): number {
   return Number(data.slice(5, 7)) - 1
+}
+
+/**
+ * Fonte real de um lançamento: o CARTÃO quando a linha foi no cartão, senão a
+ * CONTA. É a chave usada nas sanfonas e na matriz anual. Devolução de fatura
+ * tem os dois campos preenchidos (cartão + conta padrão), e agrupar por conta
+ * juntava 6 cartões num bloco só — defeito de 09/12/2026.
+ */
+function chaveFonte(l: Lancamento): string {
+  if (l.cartao_id) return `cartao:${l.cartao_id}`
+  if (l.conta_id) return `conta:${l.conta_id}`
+  return 'sem-fonte'
+}
+
+/** Nome legível de uma chave de fonte ("Cartão Itaú · 9687", "Conta corrente"). */
+function nomeFonte(chave: string, contas: Conta[], cartoes: Cartao[]): string {
+  if (chave.startsWith('cartao:')) {
+    const id = chave.slice(7)
+    const c = cartoes.find((x) => x.id === id)
+    return c ? nomeDoCartao(c) : `Cartão não cadastrado · ${id.slice(0, 6)}…`
+  }
+  if (chave.startsWith('conta:')) {
+    const id = chave.slice(6)
+    return contas.find((c) => c.id === id)?.nome || 'Sem conta'
+  }
+  return 'Sem conta ou cartão'
 }
 
 /** Converte um lançamento para o formato que as tabelas renderizam. */
@@ -168,16 +201,19 @@ export function useFinanceiroGrid(): EstadoGrid {
   )
 
   /* Critério do número (ordem do dono, 08/12/2026): este dashboard conta TODOS
-     os lançamentos do mês, pagos e previstos, e diz isso na tela. */
+     os lançamentos do mês, pagos e previstos, e diz isso na tela. O RESULTADO
+     vem de resumoPeriodo() — renda − despesas, sem devoluções (09/12/2026). */
   const resumoMes = useMemo(() => resumoPeriodo(lancamentos, mes, mes), [lancamentos, mes])
   const criterio = rotuloCriterio('todos', resumoMes)
   const resultadoPago = resumoMes.pagos.resultado
+  const resultadoMes = resumoMes.todos.resultado
+  const resultadoPrevisto = resumoMes.previstos.efeito
 
   const grupos = useMemo(() => {
     const montar = (de: Lancamento[]): GrupoFonte[] => {
       const mapa = new Map<string, Lancamento[]>()
       for (const l of de) {
-        const fonteId = l.conta_id || 'sem-fonte'
+        const fonteId = chaveFonte(l)
         const lista = mapa.get(fonteId) || []
         lista.push(l)
         mapa.set(fonteId, lista)
@@ -185,10 +221,9 @@ export function useFinanceiroGrid(): EstadoGrid {
       const out: GrupoFonte[] = []
       for (const [fonteId, ls] of mapa) {
         const ordenados = [...ls].sort((a, b) => b.data.localeCompare(a.data))
-        const conta = contas.find((c) => c.id === fonteId)
         out.push({
           id: fonteId,
-          nome: conta?.nome || 'Sem conta',
+          nome: nomeFonte(fonteId, contas, cartoes),
           quantidade: ordenados.length,
           total: ordenados.reduce((s, l) => s + l.valor, 0),
           lancamentos: ordenados.map((l) => paraLancamentoGrid(l, contas, cartoes, categorias)),
@@ -227,7 +262,7 @@ export function useFinanceiroGrid(): EstadoGrid {
     const montar = (de: Lancamento[]): FonteAnual[] => {
       const mapa = new Map<string, Lancamento[]>()
       for (const l of de) {
-        const fonteId = l.conta_id || 'sem-fonte'
+        const fonteId = chaveFonte(l)
         const lista = mapa.get(fonteId) || []
         lista.push(l)
         mapa.set(fonteId, lista)
@@ -236,11 +271,10 @@ export function useFinanceiroGrid(): EstadoGrid {
       for (const [fonteId, ls] of mapa) {
         const meses = Array.from({ length: 12 }, () => 0)
         for (const l of ls) meses[indiceMes(l.data)] += l.valor
-        const conta = contas.find((c) => c.id === fonteId)
         const ordenados = [...ls].sort((a, b) => b.data.localeCompare(a.data))
         fontes.push({
           id: fonteId,
-          nome: conta?.nome || 'Sem conta',
+          nome: nomeFonte(fonteId, contas, cartoes),
           quantidade: ls.length,
           total: meses.reduce((s, v) => s + v, 0),
           meses,
@@ -261,11 +295,12 @@ export function useFinanceiroGrid(): EstadoGrid {
       renda,
       devolucoes,
       despesas,
-      saldo: renda - despesas + devolucoes,
+      /* Resultado BRUTO do ano: renda − despesas. Devolução fora (09/12/2026). */
+      saldo: renda - despesas,
       rendaMes,
       devolucoesMes,
       despesasMes,
-      saldoMes: rendaMes.map((r, i) => r - despesasMes[i] + devolucoesMes[i]),
+      saldoMes: rendaMes.map((r, i) => r - despesasMes[i]),
       fontesRenda: montar(rendaAno),
       fontesDevolucoes: montar(devolucoesAno),
       fontesDespesas: montar(despesasAno),
@@ -296,9 +331,12 @@ export function useFinanceiroGrid(): EstadoGrid {
     renda: totalRenda,
     devolucoes: totalDevolucoes,
     despesas: totalDespesas,
-    saldo: totalRenda - totalDespesas + totalDevolucoes,
-    criterio,
+    /* Resultado BRUTO (renda − despesas). Devoluções NÃO entram. */
+    saldo: resultadoMes,
+    resultadoMes,
     resultadoPago,
+    resultadoPrevisto,
+    criterio,
     fontesRenda: grupos.renda,
     fontesDevolucoes: grupos.devolucoes,
     fontesDespesas: grupos.despesas,

@@ -9,7 +9,7 @@
 import { NavLink } from 'react-router-dom'
 import type { Categoria, Conta, Cartao, Lancamento } from '@/lib/dados'
 import { rotuloData, rotuloMes } from '@/lib/format'
-import { mesFatura } from '@/lib/fatura'
+import { mesFatura, nomeDoCartao } from '@/lib/fatura'
 import { diaDoConsumo, textoParcela } from '@/lib/competencia'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -45,9 +45,27 @@ export function Kpi({
   )
 }
 
+/*
+ * "Forma de pagamento" de um lançamento.
+ *
+ * DEFEITO MEDIDO (09/12/2026, print do dono: "QUAL CARTÃO???"): a coluna
+ * mostrava só "Cartão". Duas causas:
+ *   1) o nome do cartão era devolvido sozinho, sem o final — e nesta carteira
+ *      existem dois "Cartão Nubank" (o dele e o da esposa). Sem o final o
+ *      dono não sabe qual dos dois pagou;
+ *   2) quando o `cartao_id` não estava na lista do usuário (RLS, cartão de
+ *      outra conta), o texto virava o literal "Cartão", que parece dado e é
+ *      ausência de dado.
+ * Agora sai "Cartão Itaú · 9687" e, quando o cartão não é do usuário, sai
+ * "Cartão não cadastrado · <id>" — visível como problema, não como nome.
+ */
 export function nomeDestino(l: Lancamento, contas: Conta[], cartoes: Cartao[]): string {
-  if (l.cartao_id) return cartoes.find((c) => c.id === l.cartao_id)?.nome || 'Cartão'
-  if (l.conta_id) return contas.find((c) => c.id === l.conta_id)?.nome || 'Conta'
+  if (l.cartao_id) {
+    const c = cartoes.find((x) => x.id === l.cartao_id)
+    if (!c) return `Cartão não cadastrado · ${l.cartao_id.slice(0, 6)}…`
+    return nomeDoCartao(c)
+  }
+  if (l.conta_id) return contas.find((c) => c.id === l.conta_id)?.nome || 'Conta não cadastrada'
   return '—'
 }
 

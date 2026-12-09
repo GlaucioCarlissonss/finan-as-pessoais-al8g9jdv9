@@ -281,7 +281,13 @@ export default function Cartoes({ dados, mes, onMes }: Props) {
   if (detalhe) {
     const mesFaturaDetalhe = mesDetalhe ?? periodoFaturaAtual(detalhe).mes
     const lancFatura = lancamentosDaFatura(detalhe, lancamentos, mesFaturaDetalhe)
-    const totalFatura = lancFatura.reduce((s, l) => s + l.valor, 0)
+    /* Fatura LÍQUIDA (compras − estornos). A lista traz os créditos também; se o
+       total fosse a soma crua, o rodapé não fecharia com o cartão.
+       Defeito de 09/12/2026: aqui somava tudo como despesa. */
+    const totalFatura = lancFatura.reduce(
+      (s, l) => s + (l.tipo === 'receita' ? -l.valor : l.valor),
+      0,
+    )
     const utilizado = limiteUsado(detalhe, lancamentos)
     const disponivel = limiteDisponivel(detalhe, lancamentos)
     const faturaCorrenteMes = periodoFaturaAtual(detalhe).mes

@@ -584,13 +584,13 @@ export default function Lancamentos({ dados, mes, onMes, podeEditar = true }: Pr
         {/* Devoluções ficam à vista: sem esta coluna o número do saldo não se
             explica na tela e o erro de 08/12 voltou a passar batido. */}
         <Kpi
-          titulo="Devoluções recebidas"
+          titulo="Devoluções e estornos"
           valor={moeda(totalDev)}
           destaque="neutro"
-          sub="estornos e descontos pagos"
+          sub="abatimento de fatura · fora do resultado"
         />
         <Kpi
-          titulo="Saldo realizado"
+          titulo="Resultado"
           valor={moeda(saldoRealizado)}
           destaque={saldoRealizado >= 0 ? 'verde' : 'vermelho'}
           sub={criterio}
@@ -600,8 +600,12 @@ export default function Lancamentos({ dados, mes, onMes, podeEditar = true }: Pr
         Esta tela conta <strong>apenas lançamentos pagos</strong>. O Início conta o mês inteiro,
         pagos e previstos — por isso o número de lá é diferente do daqui.
         <span className="mt-1 block tabular-nums">
-          Renda {moeda(totalRec)} − despesas {moeda(totalDesp)} + devoluções {moeda(totalDev)} ={' '}
+          Renda {moeda(totalRec)} − despesas {moeda(totalDesp)} ={' '}
           <strong>{moeda(saldoRealizado)}</strong>
+        </span>{' '}
+        <span className="mt-1 block">
+          Devoluções e estornos ({moeda(totalDev)}) existem e aparecem na lista, mas ficam{' '}
+          <strong>fora do resultado</strong>: abatem a fatura do cartão, não são receita.
         </span>
         {previstos.length > 0 && (
           <>

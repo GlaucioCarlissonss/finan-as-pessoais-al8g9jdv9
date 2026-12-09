@@ -328,7 +328,7 @@ export function TabelaAnual({ ano, anual }: { ano: string; anual: ResumoAnual })
             destaque="bg-rose-50"
           />
           <LinhaTotal
-            titulo="Resultado (renda − despesas + devoluções)"
+            titulo="Resultado (renda − despesas)"
             valores={anual.saldoMes}
             total={anual.saldo}
             cor={corSaldo}

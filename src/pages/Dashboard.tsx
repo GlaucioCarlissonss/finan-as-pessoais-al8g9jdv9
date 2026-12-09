@@ -1,28 +1,22 @@
 /* Página Início (Dashboard), visual Mobills: seletor de mês no topo,
-   4 cards com ícones coloridos, donuts de despesas/renda por categoria
+   cards com ícones coloridos, donuts de despesas/renda por categoria
    e blocos de apoio (lançamentos recentes, orçamentos, "ainda posso gastar").
 
-   AJUSTE DE 08/12/2026 (ordem do dono): "os dashboards iniciais ali da tela
-   inicial, o número, eu gostaria que quando eu clicar no card, ele me listasse
-   todos os títulos que estão relacionados àquele número... como se fosse a
-   telinha de lançamentos, só que flutuante."
+   REGRA DE DINHEIRO (ordem do dono, 08/12 e 09/12/2026):
+   - estorno/desconto de fatura NÃO é receita (é abatimento de dívida de cartão);
+   - e NÃO entra no resultado: a conta é BRUTA, renda − despesas. Em dez/2026:
+     10.000,00 − 18.088,62 = −R$ 8.088,62 (antes aparecia −2.741,40 porque
+     somava 5.347,22 de devoluções). As devoluções ficam numa linha informativa.
+   Quem soma é resumoPeriodo(), em `@/lib/ajustes` — a mesma função de
+   Lançamentos, Dashboard Financeiro e Relatórios.
 
-   CORREÇÃO DE DINHEIRO (08/12/2026): estorno/desconto de fatura entrou como
-   RECEITA. O card "Receitas" de dez/2026 mostrava R$ 15.347,22 quando só
-   R$ 10.000,00 era salário — os R$ 5.347,22 restantes eram 23 estornos e 3
-   descontos Carrefour da própria fatura. Agora o mês é exibido em três
-   naturezas — Renda, Despesas e Devoluções/estornos — e o resultado é
-   renda − despesas + devoluções (−R$ 2.771,40 em dez/2026, não −R$ 1.640,41).
-   É só apresentação: nenhum lançamento foi alterado.
+   CRITÉRIO: esta tela conta o MÊS INTEIRO (pagos + previstos) e diz isso;
+   Lançamentos conta só os pagos e diz o que ficou de fora.
 
-   RÓTULO E CRITÉRIO (ordem do dono, 08/12/2026 — via DONA, 2ª rodada): esta
-   tela e a de Lançamentos discordavam na mesma conta e no mesmo mês
-   (R$ 18.118,62 aqui, R$ 16.987,63 lá) usando o MESMO rótulo "Saldo do
-   período". As duas estavam certas dentro do que contavam. Decisão do dono:
-   manter os dois conjuntos e ROTULAR. Aqui é o MÊS INTEIRO (pagos +
-   previstos) e o critério aparece embaixo do número; Lançamentos conta só os
-   pagos e diz o que ficou de fora. Quem soma é resumoPeriodo(), em
-   @/lib/ajustes — a mesma função nas três telas.
+   PAINEL FLUTUANTE: cada card abre a lista que forma o número, em camada
+   empilhada (PilhaLancamentos): lista → detalhe → edição, fechando um nível
+   por vez. Antes era o PainelFlutuante, que somava estorno como receita no
+   rodapé e podia discordar do card.
 */
 import { useMemo, useState } from 'react'
 import { useDados, saldoTotal } from '@/hooks/useDados'
@@ -57,12 +51,16 @@ import {
   ChevronDown,
   ChevronRight,
   CreditCard,
+  Scale,
   Undo2,
   Wallet,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { LinhaLancamento } from '@/components/pecas'
-import { PainelFlutuante, type Painel } from '@/components/PainelInicio'
+import { PilhaLancamentos } from '@/components/PilhaLancamentos'
+
+/** Qual número do Início foi clicado (cada um abre a lista que o forma). */
+type Painel = 'renda' | 'devolucoes' | 'despesas' | 'cartao' | 'saldo'
 
 type Props = {
   dados: ReturnType<typeof useDados>
@@ -84,18 +82,12 @@ export default function Dashboard({ dados, mes, onMes, onEditar }: Props) {
 
   const doMes = useMemo(() => lancamentos.filter((l) => l.data.startsWith(mes)), [lancamentos, mes])
 
-  /* Naturezas do mês: estorno/desconto de fatura NÃO é receita — o crédito
-     abate a dívida do cartão. A conta exibida é renda − despesas + devoluções. */
+  /* Três naturezas: renda, devoluções/estornos (crédito de fatura) e despesas. */
   const naturezas = useMemo(() => separarPorNatureza(doMes), [doMes])
   const renda = naturezas.renda
   const despesas = naturezas.despesas
   const devolucoes = naturezas.devolucoes
 
-  /* UM CÁLCULO, TRÊS TELAS (ordem do dono, 08/12/2026). O Início conta o mês
-     INTEIRO (pagos + previstos) e a tela de Lançamentos conta SÓ os pagos: os
-     dois números são certos dentro do que contam, mas usavam o mesmo rótulo
-     "Saldo do período". Agora quem soma é `resumoPeriodo` — a mesma função nas
-     três telas — e cada uma exibe o critério ao lado do número. */
   const resumo = useMemo(() => resumoPeriodo(lancamentos, mes, mes), [lancamentos, mes])
   const totalRenda = resumo.todos.renda
   const totalDespesas = resumo.todos.despesas
@@ -105,7 +97,7 @@ export default function Dashboard({ dados, mes, onMes, onEditar }: Props) {
   const criterioMes = rotuloCriterio('todos', resumo)
   const saldoAtual = saldoTotal(contas, lancamentos)
 
-  /* Fatura aberta: compras no cartão ainda não pagas. */
+  /* Fatura aberta: compras do mês de competência corrente, líquidas. */
   const faturaAbertaTotal = cartoes.reduce((s, c) => s + faturaAberta(c, lancamentos), 0)
   const limiteDisponivelTotal = cartoes.reduce((s, c) => s + limiteDisponivel(c, lancamentos), 0)
   const limiteTotalCartoes = cartoes.reduce((s, c) => s + (c.limite_total || 0), 0)
@@ -138,14 +130,8 @@ export default function Dashboard({ dados, mes, onMes, onEditar }: Props) {
     [renda, categorias],
   )
 
-  const configDespesas: ChartConfig = useMemo(
-    () => mapearConfig(despesasPorCategoria),
-    [despesasPorCategoria],
-  )
-  const configRenda: ChartConfig = useMemo(
-    () => mapearConfig(rendaPorCategoria),
-    [rendaPorCategoria],
-  )
+  const configDespesas = useMemo(() => mapearConfig(despesasPorCategoria), [despesasPorCategoria])
+  const configRenda = useMemo(() => mapearConfig(rendaPorCategoria), [rendaPorCategoria])
 
   /* Orçamentos do mês (recorrentes ou do próprio mês), com realizado. */
   const orcamentosAtivos = useMemo(
@@ -174,29 +160,31 @@ export default function Dashboard({ dados, mes, onMes, onEditar }: Props) {
   /* Últimos lançamentos: 5 mais recentes (de qualquer mês). */
   const ultimos = useMemo(() => lancamentos.slice(0, 5), [lancamentos])
 
-  /* O que o painel flutuante mostra ao clicar num card (ordem do dono, 08/12).
-     Cada card abre a lista dos lançamentos que FORMAM aquele número. */
+  /* O que o painel flutuante mostra ao clicar num card: a lista que FORMA
+     aquele número, com o total do próprio número (para fechar no rodapé). */
   const painelDados = useMemo(() => {
     const vazio = { lista: [] as Lancamento[], total: 0, modo: 'sem' as const, ajuste: 0 }
     if (!painel) return vazio
-    if (painel.tipo === 'renda')
+    if (painel === 'renda')
       return { lista: renda, total: totalRenda, modo: 'sem' as const, ajuste: 0 }
-    if (painel.tipo === 'devolucoes')
+    if (painel === 'devolucoes')
       return { lista: devolucoes, total: totalDevolucoes, modo: 'sem' as const, ajuste: 0 }
-    if (painel.tipo === 'despesas')
+    if (painel === 'despesas')
       return { lista: despesas, total: totalDespesas, modo: 'sem' as const, ajuste: 0 }
-    if (painel.tipo === 'cartao') {
+    if (painel === 'cartao') {
+      /* A fatura é LÍQUIDA e a lista traz compras e créditos: o rodapé soma o
+         crédito com sinal negativo (modo 'com') e fecha com o card. */
       const ref = hoje()
       const lista = cartoes
         .flatMap((c) => lancamentosDaFaturaAberta(c, lancamentos, ref))
         .sort((a, b) => diaDoConsumo(b).localeCompare(diaDoConsumo(a)))
       return {
         lista,
-        total: lista.reduce((s, l) => s + l.valor, 0),
-        modo: 'sem' as const,
+        total: cartoes.reduce((s, c) => s + faturaAberta(c, lancamentos, ref), 0),
+        modo: 'com' as const,
         ajuste: 0,
         legenda:
-          'fatura aberta · ' + lista.length + (lista.length === 1 ? ' lançamento' : ' lançamentos'),
+          'fatura atual · ' + lista.length + (lista.length === 1 ? ' lançamento' : ' lançamentos'),
       }
     }
     const emConta = lancamentos
@@ -257,14 +245,14 @@ export default function Dashboard({ dados, mes, onMes, onEditar }: Props) {
         </DropdownMenu>
       </div>
 
-      {/* 4 cards de resumo — cada um abre a lista que forma o número.
-          O critério do número aparece embaixo dele (ordem do dono, 08/12):
-          esta tela conta o MÊS INTEIRO, pagos e previstos. */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      {/* Cards de resumo — cada um abre a lista que forma o número.
+          O critério do número aparece embaixo dele: esta tela conta o MÊS
+          INTEIRO, pagos e previstos. */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
         <Card className="p-0">
           <button
             type="button"
-            onClick={() => setPainel({ tipo: 'saldo' })}
+            onClick={() => setPainel('saldo')}
             className="w-full rounded-xl p-4 text-left hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             aria-label="Ver os lançamentos que formam o saldo"
           >
@@ -286,7 +274,7 @@ export default function Dashboard({ dados, mes, onMes, onEditar }: Props) {
         <Card className="p-0">
           <button
             type="button"
-            onClick={() => setPainel({ tipo: 'renda' })}
+            onClick={() => setPainel('renda')}
             className="w-full rounded-xl p-4 text-left hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             aria-label="Ver a lista da renda do mês"
           >
@@ -306,7 +294,7 @@ export default function Dashboard({ dados, mes, onMes, onEditar }: Props) {
         <Card className="p-0">
           <button
             type="button"
-            onClick={() => setPainel({ tipo: 'despesas' })}
+            onClick={() => setPainel('despesas')}
             className="w-full rounded-xl p-4 text-left hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             aria-label="Ver a lista das despesas do mês"
           >
@@ -326,7 +314,7 @@ export default function Dashboard({ dados, mes, onMes, onEditar }: Props) {
         <Card className="p-0">
           <button
             type="button"
-            onClick={() => setPainel({ tipo: 'cartao' })}
+            onClick={() => setPainel('cartao')}
             className="w-full rounded-xl p-4 text-left hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             aria-label="Ver os lançamentos do cartão neste mês"
           >
@@ -350,12 +338,38 @@ export default function Dashboard({ dados, mes, onMes, onEditar }: Props) {
             </p>
           </button>
         </Card>
+
+        <Card className="p-0">
+          <button
+            type="button"
+            onClick={() => setPainel('despesas')}
+            className="w-full rounded-xl p-4 text-left hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            aria-label="Ver as despesas e a renda que formam o resultado"
+          >
+            <div className="flex items-center gap-2">
+              <span className="flex size-9 items-center justify-center rounded-full bg-slate-200">
+                <Scale aria-hidden="true" className="size-5 text-slate-700" />
+              </span>
+              <p className="text-xs font-medium text-slate-500">Resultado</p>
+            </div>
+            <p
+              className={cn(
+                'mt-2 text-xl font-bold tabular-nums',
+                resultadoMes >= 0 ? 'text-emerald-600' : 'text-rose-600',
+              )}
+            >
+              {moeda(resultadoMes)}
+            </p>
+            <p className="mt-0.5 text-xs leading-tight text-slate-500">
+              renda − despesas · devoluções fora
+            </p>
+          </button>
+        </Card>
       </div>
 
-      {/* Devoluções do mês + resultado (correção de 08/12/2026).
+      {/* Devoluções do mês + resultado.
           Estorno/desconto de fatura abate dívida: entra nesta linha, nunca em
-          Receitas. A conta mostrada é renda − despesas + devoluções, e o
-          critério fica escrito ao lado do resultado (ordem do dono). */}
+          Receitas, e NÃO soma no resultado (regra do dono, 09/12/2026). */}
       <Card>
         <CardContent className="space-y-3 p-4">
           <div className="flex items-start justify-between gap-3">
@@ -366,14 +380,14 @@ export default function Dashboard({ dados, mes, onMes, onEditar }: Props) {
               <div>
                 <p className="text-sm font-semibold text-slate-900">Devoluções e estornos</p>
                 <p className="text-xs text-slate-500">
-                  Créditos da fatura (estornos e descontos). Não são receita: abatem a dívida do
-                  cartão.
+                  Créditos da fatura (estornos e descontos). Não são receita e não entram no
+                  resultado: abatem a dívida do cartão.
                 </p>
               </div>
             </div>
             <button
               type="button"
-              onClick={() => setPainel({ tipo: 'devolucoes' })}
+              onClick={() => setPainel('devolucoes')}
               className="shrink-0 rounded-lg px-2 py-1 text-sm font-bold tabular-nums text-teal-700 hover:bg-teal-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               aria-label="Ver a lista das devoluções e estornos do mês"
             >
@@ -390,10 +404,8 @@ export default function Dashboard({ dados, mes, onMes, onEditar }: Props) {
               <dd className="font-semibold tabular-nums text-rose-600">− {moeda(totalDespesas)}</dd>
             </div>
             <div>
-              <dt className="text-xs text-slate-500">Devoluções</dt>
-              <dd className="font-semibold tabular-nums text-teal-700">
-                + {moeda(totalDevolucoes)}
-              </dd>
+              <dt className="text-xs text-slate-500">Devoluções (fora do resultado)</dt>
+              <dd className="font-semibold tabular-nums text-teal-700">{moeda(totalDevolucoes)}</dd>
             </div>
             <div>
               <dt className="text-xs text-slate-500">Resultado do mês</dt>
@@ -409,14 +421,15 @@ export default function Dashboard({ dados, mes, onMes, onEditar }: Props) {
             </div>
           </dl>
           <div className="space-y-1 border-t border-slate-100 pt-3 text-xs text-slate-500">
-            <p>renda − despesas + devoluções = resultado</p>
+            <p>renda − despesas = resultado</p>
             <p>
               <strong className="font-semibold text-slate-600">Só lançamentos pagos:</strong>{' '}
               {moeda(resultadoPago)} · {rotuloCriterio('pagos', resumo)}
             </p>
             {devolucoes.length > 0 && (
               <p>
-                {devolucoes.length} crédito(s) da fatura em {nomeMes(mes)}
+                {devolucoes.length} crédito(s) da fatura em {nomeMes(mes)} — informativo, não soma
+                no resultado.
               </p>
             )}
           </div>
@@ -510,7 +523,6 @@ export default function Dashboard({ dados, mes, onMes, onEditar }: Props) {
                   categorias={categorias}
                   contas={contas}
                   cartoes={cartoes}
-                  onEditar={onEditar}
                 />
               ))}
             </ul>
@@ -518,20 +530,32 @@ export default function Dashboard({ dados, mes, onMes, onEditar }: Props) {
         </CardContent>
       </Card>
 
-      {painel && (
-        <PainelFlutuante
-          painel={painel}
-          dados={dados}
-          mes={mes}
-          lista={painelDados.lista}
-          total={painelDados.total}
-          modo={painelDados.modo}
-          ajuste={painelDados.ajuste}
-          legenda={painelDados.legenda}
-          onFechar={() => setPainel(null)}
-          onEditar={onEditar}
-        />
-      )}
+      {/* Pilha flutuante: lista → detalhe → edição, fechando um nível por vez. */}
+      <PilhaLancamentos
+        aberta={painel !== null}
+        titulo={
+          painel === 'renda'
+            ? 'Renda do mês'
+            : painel === 'devolucoes'
+              ? 'Devoluções e estornos do mês'
+              : painel === 'despesas'
+                ? 'Despesas do mês'
+                : painel === 'cartao'
+                  ? 'Cartão de crédito (fatura atual)'
+                  : 'Lançamentos que formam o saldo'
+        }
+        subtitulo={painelDados.legenda ?? nomeMes(mes)}
+        lista={painelDados.lista}
+        total={painelDados.total}
+        modo={painelDados.modo}
+        ajuste={painelDados.ajuste}
+        categorias={categorias}
+        contas={contas}
+        cartoes={cartoes}
+        lancamentos={lancamentos}
+        onSalvo={dados.recarregar}
+        onFechar={() => setPainel(null)}
+      />
     </div>
   )
 }

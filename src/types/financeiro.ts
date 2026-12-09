@@ -1,4 +1,4 @@
-/* Tipos do Dashboard Financeiro (grid com sanfonas). */
+/* Tipos do Dashboard Financeiro (grid com sanfonas por fonte). */
 
 import type { Lancamento } from '@/lib/dados'
 
@@ -10,6 +10,7 @@ export type LancamentoGrid = {
   valor: number
   tipo: 'receita' | 'despesa'
   categoria: string
+  /** Forma de pagamento: "Cartão Itaú · 9687" / "Conta corrente". */
   destino: string
   pago: boolean
   /** URL do anexo (arquivo do PocketBase ou URL externa); null quando não tem. */
@@ -20,8 +21,9 @@ export type LancamentoGrid = {
   creditoFatura: boolean
 }
 
-/** Uma fonte (conta) com seus lançamentos do mês, somados. */
+/** Uma fonte (cartão ou conta) com seus lançamentos do período, somados. */
 export type GrupoFonte = {
+  /** `cartao:<id>` quando a linha foi no cartão; `conta:<id>` quando não. */
   id: string
   nome: string
   quantidade: number
@@ -29,7 +31,7 @@ export type GrupoFonte = {
   lancamentos: LancamentoGrid[]
 }
 
-/** Uma fonte (conta) na visão anual: 12 valores mensais e os lançamentos do ano. */
+/** Uma fonte na visão anual: 12 valores mensais e os lançamentos do ano. */
 export type FonteAnual = {
   id: string
   nome: string
@@ -44,10 +46,10 @@ export type FonteAnual = {
 export type ResumoAnual = {
   /** Receita de verdade (não inclui crédito de fatura). */
   renda: number
-  /** Créditos da fatura: estornos e descontos. */
+  /** Créditos da fatura: estornos e descontos. INFORMATIVO, não entra no saldo. */
   devolucoes: number
   despesas: number
-  /** renda − despesas + devoluções. */
+  /** renda − despesas (regra do dono, 09/12/2026). */
   saldo: number
   rendaMes: number[]
   devolucoesMes: number[]
@@ -69,15 +71,19 @@ export type EstadoGrid = {
   setMes: (m: string) => void
   /** Receita de verdade do mês (sem crédito de fatura). */
   renda: number
-  /** Créditos da fatura do mês (estornos/descontos). */
+  /** Créditos da fatura do mês (estornos/descontos). Informativo. */
   devolucoes: number
   despesas: number
-  /** renda − despesas + devoluções. */
+  /** renda − despesas. Devoluções NÃO entram (regra do dono, 09/12/2026). */
   saldo: number
+  /** O mesmo número de 'saldo', com o nome que a tela usa: Resultado. */
+  resultadoMes: number
   /** Texto do critério do número: este painel conta todos os lançamentos do mês. */
   criterio: string
   /** Mesmo resultado contando só os pagos (para a tela mostrar os dois). */
   resultadoPago: number
+  /** Quanto os previstos mudam o resultado (renda − despesas). */
+  resultadoPrevisto: number
   fontesRenda: GrupoFonte[]
   fontesDevolucoes: GrupoFonte[]
   fontesDespesas: GrupoFonte[]

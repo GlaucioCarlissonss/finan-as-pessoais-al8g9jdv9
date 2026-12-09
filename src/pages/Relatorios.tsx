@@ -19,6 +19,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { ChevronLeft, ChevronRight, Download } from 'lucide-react'
+import { PilhaLancamentos } from '@/components/PilhaLancamentos'
 import {
   Bar,
   BarChart,
