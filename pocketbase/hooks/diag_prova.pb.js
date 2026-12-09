@@ -1,9 +1,9 @@
 /// TEMPORÁRIO — GET /backend/v1/diag/prova (read-only: só contagens e somas)
 ///
-/// Serve a duas provas desta rodada, sem expor registro nenhum (nunca devolve
+/// Prova duas coisas desta rodada sem expor registro nenhum (nunca devolve
 /// e-mail de terceiro, descrição ou id):
 ///  1. que a migração 0048 limpou as contas @prova.local e os lançamentos
-///     "lanc A"/"lanc B" e não tocou na carteira do dono;
+///     "lanc A"/"lanc B", sem tocar na carteira do dono;
 ///  2. que a conta de natureza de `src/lib/ajustes.ts` fecha os dois números
 ///     do mês na carteira do dono.
 ///
@@ -12,7 +12,7 @@
 /// senha conhecida aqui, então não dá para abrir a tela dele.
 ///
 /// Permissão: sessão + e-mail na lista `permitidos`. `?dono=1` mede a carteira
-/// do dono; sem ele, mede a carteira de quem chamou. Qualquer outro e-mail: 403.
+/// do dono; sem ele, mede a carteira de quem chamou.
 ///
 /// Regra de natureza (idêntica a `src/lib/ajustes.ts`):
 ///   despesa                                                   -> despesas
@@ -54,7 +54,7 @@ routerAdd(
     var mes = String(query.mes || '2026-12').trim()
     if (!/^\d{4}-\d{2}$/.test(mes)) return e.json(400, { ok: false, erro: 'mes deve ser YYYY-MM' })
 
-    // ---------- estado da base: users ----------
+    // ---------- users ----------
     var SUFIXO = '@prova.local'
     var terminaComSufixo = function (v) {
       var s = String(v || '').toLowerCase()
@@ -96,7 +96,7 @@ routerAdd(
         else lancB += 1
       }
     } catch (_) {
-      /* sem resíduo também pode ser erro de leitura: fica 0 e o cliente sabe */
+      /* nada a fazer: 0 significa "não vi resíduo" */
     }
 
     // ---------- carteira a medir ----------
@@ -168,6 +168,7 @@ routerAdd(
     var donoLanc = 0
     var donoLancCat = 0
     var donoUber = 0
+    var fontes = {}
     if (idDoDono !== '') {
       try {
         var dl = $app.findRecordsByFilter(
@@ -186,6 +187,9 @@ routerAdd(
               .indexOf('uber') >= 0
           )
             donoUber += 1
+          var fo = String(dl[m].getString('fonte') || '')
+          if (fo === '') fo = '(vazio)'
+          fontes[fo] = (fontes[fo] || 0) + 1
         }
       } catch (_) {
         /* conta do dono ausente: fica 0 */
@@ -202,6 +206,7 @@ routerAdd(
       dono_lancamentos: donoLanc,
       dono_com_categoria: donoLancCat,
       dono_uber: donoUber,
+      dono_por_fonte: fontes,
       carteira: alvoEmail,
       mes: mes,
       mes_inteiro: somar(false),
