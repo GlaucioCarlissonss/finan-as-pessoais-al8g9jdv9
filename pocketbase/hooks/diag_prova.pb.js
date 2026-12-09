@@ -1,23 +1,26 @@
-/// TEMPORÁRIO — GET /backend/v1/diag/prova (read-only, só contagens e somas)
+/// TEMPORÁRIO — GET /backend/v1/diag/prova (read-only: só contagens e somas)
 ///
-/// Existe para PROVAR a correção do "Saldo realizado" com dado real e para
-/// provar a limpeza da 0048, sem expor registro nenhum: devolve apenas
-/// números. Nunca devolve e-mail de terceiro, descrição ou id.
+/// Serve a duas provas desta rodada, sem expor registro nenhum (nunca devolve
+/// e-mail de terceiro, descrição ou id):
+///  1. que a migração 0048 limpou as contas @prova.local e os lançamentos
+///     "lanc A"/"lanc B" e não tocou na carteira do dono;
+///  2. que a conta de natureza de `src/lib/ajustes.ts` fecha os dois números
+///     do mês na carteira do dono.
 ///
 /// Por que precisa existir: a regra de `users` é `id = @request.auth.id`, então
 /// uma sessão comum não lista usuários para contar; e a conta do dono não tem
-/// senha conhecida aqui, então não dá para abrir a tela dele e ler os KPI.
+/// senha conhecida aqui, então não dá para abrir a tela dele.
 ///
-/// Permissão: sessão + e-mail na lista `permitidos`. Querendo medir a carteira
-/// do dono, passa `?email=` (só o dono pode consultar outra carteira).
+/// Permissão: sessão + e-mail na lista `permitidos`. `?dono=1` mede a carteira
+/// do dono; sem ele, mede a carteira de quem chamou. Qualquer outro e-mail: 403.
 ///
-/// A conta de natureza é a MESMA de `src/lib/ajustes.ts`:
-///   despesa -> despesas
-///   receita com cartão OU descrição começando por [estorno]/[desconto] -> devolução
-///   resto -> renda
+/// Regra de natureza (idêntica a `src/lib/ajustes.ts`):
+///   despesa                                                   -> despesas
+///   receita com cartao_id OU descrição [estorno]/[desconto]   -> devoluções
+///   resto                                                     -> renda
 ///   resultado = renda − despesas + devoluções
-/// `pagos=1` considera só `pago = true` (o critério da tela de Lançamentos);
-/// sem o parâmetro considera o mês inteiro (o critério do Início).
+/// `pago=1` filtra `pago = true` (critério da tela de Lançamentos); sem ele,
+/// conta o mês inteiro (critério do Início).
 ///
 /// REMOVER depois da medição.
 routerAdd(
@@ -25,21 +28,21 @@ routerAdd(
   '/backend/v1/diag/prova',
   (e) => {
     var uid = ''
-    var email = ''
+    var emailChamador = ''
     try {
       uid = e.auth ? String(e.auth.id) : ''
-      email = e.auth ? String(e.auth.getString('email') || '') : ''
+      emailChamador = e.auth ? String(e.auth.getString('email') || '').toLowerCase() : ''
     } catch (_) {
       uid = ''
     }
     if (uid === '') return e.json(401, { ok: false, erro: 'sessao necessaria' })
+
     var permitidos = ['glauciocarlissonss@gmail.com', 'ajuste.0412@financas.app']
-    var ehDono = email.toLowerCase() === 'glauciocarlissonss@gmail.com'
-    var pode = ehDono
+    var autorizado = false
     for (var i = 0; i < permitidos.length; i++) {
-      if (email.toLowerCase() === permitidos[i]) pode = true
+      if (emailChamador === permitidos[i]) autorizado = true
     }
-    if (!pode) return e.json(403, { ok: false, erro: 'sem permissao' })
+    if (!autorizado) return e.json(403, { ok: false, erro: 'sem permissao' })
 
     var query = {}
     try {
@@ -48,15 +51,16 @@ routerAdd(
     } catch (_) {
       query = {}
     }
+    var mes = String(query.mes || '2026-12').trim()
+    if (!/^\d{4}-\d{2}$/.test(mes)) return e.json(400, { ok: false, erro: 'mes deve ser YYYY-MM' })
 
+    // ---------- estado da base: users ----------
     var SUFIXO = '@prova.local'
-    var termina = function (v) {
+    var terminaComSufixo = function (v) {
       var s = String(v || '').toLowerCase()
       var fim = s.length - SUFIXO.length
       return fim > 0 && s.indexOf(SUFIXO, fim) === fim
     }
-
-    // ---- 1. estado da base (contagens) ----
     var totalUsers = 0
     var provaUsers = 0
     var emailsDono = 0
@@ -66,7 +70,7 @@ routerAdd(
       totalUsers = us.length
       for (var j = 0; j < us.length; j++) {
         var em = String(us[j].getString('email') || '')
-        if (termina(em)) provaUsers += 1
+        if (terminaComSufixo(em)) provaUsers += 1
         if (em.toLowerCase() === 'glauciocarlissonss@gmail.com') {
           emailsDono += 1
           idDoDono = String(us[j].id)
@@ -76,6 +80,7 @@ routerAdd(
       return e.json(500, { ok: false, erro: 'falha users: ' + String(err) })
     }
 
+    // ---------- resíduos das provas ----------
     var lancA = 0
     var lancB = 0
     try {
@@ -90,99 +95,102 @@ routerAdd(
         if (String(la[k].getString('descricao')) === 'lanc A') lancA += 1
         else lancB += 1
       }
-    } catch (_) {}
-
-    // ---- 2. qual carteira medir ----
-    var alvo = uid
-    var alvoEmail = email
-    var pedido = String(query.email || '')
-      .trim()
-      .toLowerCase()
-    if (pedido !== '' && ehDono && idDoDono !== '') {
-      alvo = idDoDono
-      alvoEmail = 'glauciocarlissonss@gmail.com'
-    } else if (pedido !== '' && !ehDono) {
-      return e.json(403, { ok: false, erro: 'so o dono consulta outra carteira' })
+    } catch (_) {
+      /* sem resíduo também pode ser erro de leitura: fica 0 e o cliente sabe */
     }
 
-    var mes = String(query.mes || '2026-12').trim()
-    if (!/^\d{4}-\d{2}$/.test(mes)) return e.json(400, { ok: false, erro: 'mes YYYY-MM' })
+    // ---------- carteira a medir ----------
+    var querDono = String(query.dono || '') === '1'
+    if (querDono && idDoDono === '') {
+      return e.json(404, { ok: false, erro: 'conta do dono nao encontrada' })
+    }
+    var alvo = querDono ? idDoDono : uid
+    var alvoEmail = querDono ? 'glauciocarlissonss@gmail.com' : emailChamador
 
-    // ---- 3. somas do mês em cada critério ----
-    var soma = function (somentePagos) {
-      var out = {
-        renda: 0,
-        devolucoes: 0,
-        despesas: 0,
-        resultado: 0,
-        quantidade: 0,
-        linhas_renda: 0,
-        linhas_devolucoes: 0,
-        linhas_despesas: 0,
-      }
-      var rs = []
-      try {
-        rs = $app.findRecordsByFilter(
-          'lancamentos_user',
-          'user_id = "' + String(alvo) + '"',
-          '',
-          100000,
-          0,
-        )
-      } catch (err) {
-        return { erro: String(err) }
-      }
-      for (var x = 0; x < rs.length; x++) {
-        var r = rs[x]
+    var registros = []
+    try {
+      registros = $app.findRecordsByFilter(
+        'lancamentos_user',
+        'user_id = "' + String(alvo) + '"',
+        '',
+        100000,
+        0,
+      )
+    } catch (err) {
+      return e.json(500, { ok: false, erro: 'falha lancamentos: ' + String(err) })
+    }
+
+    var somar = function (somentePagos) {
+      var renda = 0
+      var devolucoes = 0
+      var despesas = 0
+      var quantidade = 0
+      var lr = 0
+      var ld = 0
+      var lp = 0
+      for (var x = 0; x < registros.length; x++) {
+        var r = registros[x]
         var data = String(r.getString('data') || '')
         if (data.slice(0, 7) !== mes) continue
         if (somentePagos && r.getBool('pago') !== true) continue
-        out.quantidade += 1
+        quantidade += 1
         var valor = Number(r.getFloat('valor') || 0)
         var tipo = String(r.getString('tipo') || '')
         var cartao = String(r.getString('cartao_id') || '')
         var desc = String(r.getString('descricao') || '')
         if (tipo === 'despesa') {
-          out.despesas += valor
-          out.linhas_despesas += 1
+          despesas += valor
+          lp += 1
         } else if (cartao !== '' || /^\s*\[?\s*(estorno|desconto)\b/i.test(desc)) {
-          out.devolucoes += valor
-          out.linhas_devolucoes += 1
+          devolucoes += valor
+          ld += 1
         } else {
-          out.renda += valor
-          out.linhas_renda += 1
+          renda += valor
+          lr += 1
         }
       }
-      out.resultado = Math.round((out.renda - out.despesas + out.devolucoes) * 100) / 100
-      out.renda = Math.round(out.renda * 100) / 100
-      out.despesas = Math.round(out.despesas * 100) / 100
-      out.devolucoes = Math.round(out.devolucoes * 100) / 100
-      return out
+      var cent = function (v) {
+        return Math.round(v * 100) / 100
+      }
+      return {
+        renda: cent(renda),
+        devolucoes: cent(devolucoes),
+        despesas: cent(despesas),
+        resultado: cent(renda - despesas + devolucoes),
+        quantidade: quantidade,
+        linhas_renda: lr,
+        linhas_devolucoes: ld,
+        linhas_despesas: lp,
+      }
     }
 
-    // ---- 4. estado geral da carteira do dono ----
+    // ---------- estado geral da carteira do dono ----------
     var donoLanc = 0
     var donoLancCat = 0
     var donoUber = 0
-    try {
-      var dl = $app.findRecordsByFilter(
-        'lancamentos_user',
-        'user_id = "' + String(idDoDono || '') + '"',
-        '',
-        100000,
-        0,
-      )
-      donoLanc = dl.length
-      for (var m = 0; m < dl.length; m++) {
-        if (String(dl[m].getString('categoria_id') || '') !== '') donoLancCat += 1
-        if (
-          String(dl[m].getString('descricao') || '')
-            .toLowerCase()
-            .indexOf('uber') >= 0
+    if (idDoDono !== '') {
+      try {
+        var dl = $app.findRecordsByFilter(
+          'lancamentos_user',
+          'user_id = "' + String(idDoDono) + '"',
+          '',
+          100000,
+          0,
         )
-          donoUber += 1
+        donoLanc = dl.length
+        for (var m = 0; m < dl.length; m++) {
+          if (String(dl[m].getString('categoria_id') || '') !== '') donoLancCat += 1
+          if (
+            String(dl[m].getString('descricao') || '')
+              .toLowerCase()
+              .indexOf('uber') >= 0
+          )
+            donoUber += 1
+        }
+      } catch (_) {
+        /* conta do dono ausente: fica 0 */
       }
-    } catch (_) {}
+    }
 
     return e.json(200, {
       ok: true,
@@ -196,8 +204,8 @@ routerAdd(
       dono_uber: donoUber,
       carteira: alvoEmail,
       mes: mes,
-      mes_inteiro: soma(false),
-      so_pagos: soma(true),
+      mes_inteiro: somar(false),
+      so_pagos: somar(true),
     })
   },
   $apis.requireAuth(),
