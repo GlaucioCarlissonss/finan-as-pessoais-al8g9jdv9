@@ -190,6 +190,49 @@ routerAdd('GET', '/backend/v1/limpeza/diagnostico', (e) => {
     comps = [{ erro: String(err) }]
   }
 
+  // ---------- varredura genérica: TODA coleção que aponte para cartoes_fatura ----------
+  // Relação é por collectionId; texto é "cartoes_txt" (ids separados por vírgula).
+  // Sem isto a prova de "nada aponta para o cartão" dependeria de eu lembrar de
+  // cada coleção — e foi assim que o teto (campo TEXTO "cartao") quase passou.
+  var referencias = []
+  try {
+    var todas = $app.findAllCollections()
+    for (var a = 0; a < todas.length; a++) {
+      var col = todas[a]
+      var nomeCol = String(col.name)
+      var camposRel = []
+      try {
+        var fs = col.fields || []
+        for (var f = 0; f < fs.length; f++) {
+          if (
+            String(fs[f].type) === 'relation' &&
+            String(fs[f].collectionId) === 'pbc_2038262312'
+          ) {
+            camposRel.push(String(fs[f].name))
+          }
+        }
+      } catch (_) {}
+      for (var rf = 0; rf < camposRel.length; rf++) {
+        var alvoCampo = camposRel[rf]
+        var achados = -1
+        try {
+          achados = $app.findRecordsByFilter(
+            nomeCol,
+            alvoCampo + ' = "' + ASPAS(CARTAO) + '"',
+            '',
+            200,
+            0,
+          ).length
+        } catch (_) {
+          achados = -1
+        }
+        referencias.push({ colecao: nomeCol, campo: alvoCampo, tipo: 'relation', apontam: achados })
+      }
+    }
+  } catch (err) {
+    referencias.push({ erro: String(err) })
+  }
+
   return e.json(200, {
     ok: true,
     agora: new Date().toISOString(),
@@ -197,6 +240,7 @@ routerAdd('GET', '/backend/v1/limpeza/diagnostico', (e) => {
     cartoes: cartoes,
     tetos: tetos,
     compartilhamentos: comps,
+    referencias_cartao: referencias,
   })
 })
 
@@ -291,7 +335,18 @@ routerAdd('POST', '/backend/v1/limpeza/prova-local', (e) => {
     cartao.final = String(card.getString('final'))
     cartao.titular = String(card.getString('titular'))
     cartao.created = String(card.getString('created'))
-    cartao.nome_do_dono_casa = /nubank/i.test(cartao.nome) && /esposa/i.test(cartao.nome)
+    // IDENTIDADE: a ordem diz "o cartão id qa2fj0j9hp7fmhc, Cartão Nubank
+    // (esposa), final 8988, da conta de teste np84cod4grc8clr". Os quatro
+    // têm de bater; se a base mudou desde a ordem, nada é apagado.
+    cartao.identidade = {
+      nome_confere: cartao.nome === 'Cartão Nubank (esposa)',
+      final_confere: String(cartao.final) === '8988',
+      conta_de_teste_confere: cartao.user_id === 'np84cod4grc8clr',
+    }
+    cartao.identidade_ok =
+      cartao.identidade.nome_confere &&
+      cartao.identidade.final_confere &&
+      cartao.identidade.conta_de_teste_confere
 
     // (1) lançamentos de QUALQUER conta
     try {
@@ -360,19 +415,57 @@ routerAdd('POST', '/backend/v1/limpeza/prova-local', (e) => {
       cartao.erro_tetos = String(err)
     }
 
+    // Varredura genérica de vínculo: qualquer coleção com relação para cartões.
+    var vinculados = []
+    try {
+      var todas2 = $app.findAllCollections()
+      for (var a2 = 0; a2 < todas2.length; a2++) {
+        var col2 = todas2[a2]
+        var fs2 = col2.fields || []
+        for (var f2 = 0; f2 < fs2.length; f2++) {
+          if (
+            String(fs2[f2].type) === 'relation' &&
+            String(fs2[f2].collectionId) === 'pbc_2038262312'
+          ) {
+            var campo2 = String(fs2[f2].name)
+            var n2 = -1
+            try {
+              n2 = $app.findRecordsByFilter(
+                String(col2.name),
+                campo2 + ' = "' + ASPAS(CARTAO) + '"',
+                '',
+                200,
+                0,
+              ).length
+            } catch (_) {
+              n2 = -1
+            }
+            if (n2 !== 0)
+              vinculados.push({ colecao: String(col2.name), campo: campo2, apontam: n2 })
+          }
+        }
+      }
+    } catch (err) {
+      vinculados.push({ erro: String(err) })
+    }
+    cartao.vinculos_relacionais = vinculados
+
+    // Trava: só apaga se NADA apontar por relação. Teto é campo TEXTO e não
+    // cria vínculo (vai junto com a conta dona dele); os que casam por NOME
+    // são reportados em cartao.tetos para a DONA saber o que ficaria órfão.
     var podeApagarCartao =
       cartao.apontam.length === 0 &&
       cartao.compartilhamentos.length === 0 &&
-      cartao.tetos.length === 0 &&
-      cartao.nome_do_dono_casa === true
+      vinculados.length === 0 &&
+      cartao.identidade_ok === true
 
     if (!podeApagarCartao) {
       cartao.decisao = 'PRESERVADO (falha fechada)'
       cartao.motivo =
         (cartao.apontam.length ? 'tem_lancamento; ' : '') +
         (cartao.compartilhamentos.length ? 'tem_compartilhamento; ' : '') +
-        (cartao.tetos.length ? 'tem_teto; ' : '') +
-        (cartao.nome_do_dono_casa === true ? '' : 'nome_nao_confere_com_a_ordem; ')
+        (vinculados.length ? 'tem_vinculo_relacional; ' : '') +
+        (cartao.identidade_ok === true ? '' : 'identidade_nao_confere_com_a_ordem; ')
     } else if (aplicar) {
       try {
         $app.delete(card)
