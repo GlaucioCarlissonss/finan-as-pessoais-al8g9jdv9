@@ -74,6 +74,10 @@ export type EstadoGrid = {
   despesas: number
   /** renda − despesas + devoluções. */
   saldo: number
+  /** Texto do critério do número: este painel conta todos os lançamentos do mês. */
+  criterio: string
+  /** Mesmo resultado contando só os pagos (para a tela mostrar os dois). */
+  resultadoPago: number
   fontesRenda: GrupoFonte[]
   fontesDevolucoes: GrupoFonte[]
   fontesDespesas: GrupoFonte[]

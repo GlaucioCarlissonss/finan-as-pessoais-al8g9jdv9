@@ -14,6 +14,15 @@
    naturezas — Renda, Despesas e Devoluções/estornos — e o resultado é
    renda − despesas + devoluções (−R$ 2.771,40 em dez/2026, não −R$ 1.640,41).
    É só apresentação: nenhum lançamento foi alterado.
+
+   RÓTULO E CRITÉRIO (ordem do dono, 08/12/2026 — via DONA, 2ª rodada): esta
+   tela e a de Lançamentos discordavam na mesma conta e no mesmo mês
+   (R$ 18.118,62 aqui, R$ 16.987,63 lá) usando o MESMO rótulo "Saldo do
+   período". As duas estavam certas dentro do que contavam. Decisão do dono:
+   manter os dois conjuntos e ROTULAR. Aqui é o MÊS INTEIRO (pagos +
+   previstos) e o critério aparece embaixo do número; Lançamentos conta só os
+   pagos e diz o que ficou de fora. Quem soma é resumoPeriodo(), em
+   @/lib/ajustes — a mesma função nas três telas.
 */
 import { useMemo, useState } from 'react'
 import { useDados, saldoTotal } from '@/hooks/useDados'
@@ -25,7 +34,7 @@ import {
   limiteDisponivel,
 } from '@/lib/fatura'
 import { diaDoConsumo } from '@/lib/competencia'
-import { separarPorNatureza } from '@/lib/ajustes'
+import { resumoPeriodo, rotuloCriterio, separarPorNatureza } from '@/lib/ajustes'
 import type { Lancamento } from '@/lib/dados'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -82,10 +91,18 @@ export default function Dashboard({ dados, mes, onMes, onEditar }: Props) {
   const despesas = naturezas.despesas
   const devolucoes = naturezas.devolucoes
 
-  const totalRenda = renda.reduce((s, l) => s + l.valor, 0)
-  const totalDespesas = despesas.reduce((s, l) => s + l.valor, 0)
-  const totalDevolucoes = devolucoes.reduce((s, l) => s + l.valor, 0)
-  const resultadoMes = totalRenda - totalDespesas + totalDevolucoes
+  /* UM CÁLCULO, TRÊS TELAS (ordem do dono, 08/12/2026). O Início conta o mês
+     INTEIRO (pagos + previstos) e a tela de Lançamentos conta SÓ os pagos: os
+     dois números são certos dentro do que contam, mas usavam o mesmo rótulo
+     "Saldo do período". Agora quem soma é `resumoPeriodo` — a mesma função nas
+     três telas — e cada uma exibe o critério ao lado do número. */
+  const resumo = useMemo(() => resumoPeriodo(lancamentos, mes, mes), [lancamentos, mes])
+  const totalRenda = resumo.todos.renda
+  const totalDespesas = resumo.todos.despesas
+  const totalDevolucoes = resumo.todos.devolucoes
+  const resultadoMes = resumo.todos.resultado
+  const resultadoPago = resumo.pagos.resultado
+  const criterioMes = rotuloCriterio('todos', resumo)
   const saldoAtual = saldoTotal(contas, lancamentos)
 
   /* Fatura aberta: compras no cartão ainda não pagas. */
@@ -240,7 +257,9 @@ export default function Dashboard({ dados, mes, onMes, onEditar }: Props) {
         </DropdownMenu>
       </div>
 
-      {/* 4 cards de resumo — cada um abre a lista que forma o número */}
+      {/* 4 cards de resumo — cada um abre a lista que forma o número.
+          O critério do número aparece embaixo dele (ordem do dono, 08/12):
+          esta tela conta o MÊS INTEIRO, pagos e previstos. */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Card className="p-0">
           <button
@@ -257,6 +276,9 @@ export default function Dashboard({ dados, mes, onMes, onEditar }: Props) {
             </div>
             <p className="mt-2 text-xl font-bold tabular-nums text-slate-900">
               {moeda(saldoAtual)}
+            </p>
+            <p className="mt-0.5 text-xs leading-tight text-slate-500">
+              só lançamentos pagos em conta
             </p>
           </button>
         </Card>
@@ -277,7 +299,7 @@ export default function Dashboard({ dados, mes, onMes, onEditar }: Props) {
             <p className="mt-2 text-xl font-bold tabular-nums text-emerald-600">
               {moeda(totalRenda)}
             </p>
-            <p className="mt-0.5 text-xs text-slate-500">{nomeMes(mes)}</p>
+            <p className="mt-0.5 text-xs leading-tight text-slate-500">{nomeMes(mes)}</p>
           </button>
         </Card>
 
@@ -297,7 +319,7 @@ export default function Dashboard({ dados, mes, onMes, onEditar }: Props) {
             <p className="mt-2 text-xl font-bold tabular-nums text-rose-600">
               {moeda(totalDespesas)}
             </p>
-            <p className="mt-0.5 text-xs text-slate-500">{nomeMes(mes)}</p>
+            <p className="mt-0.5 text-xs leading-tight text-slate-500">{criterioMes}</p>
           </button>
         </Card>
 
@@ -332,7 +354,8 @@ export default function Dashboard({ dados, mes, onMes, onEditar }: Props) {
 
       {/* Devoluções do mês + resultado (correção de 08/12/2026).
           Estorno/desconto de fatura abate dívida: entra nesta linha, nunca em
-          Receitas. A conta mostrada é renda − despesas + devoluções. */}
+          Receitas. A conta mostrada é renda − despesas + devoluções, e o
+          critério fica escrito ao lado do resultado (ordem do dono). */}
       <Card>
         <CardContent className="space-y-3 p-4">
           <div className="flex items-start justify-between gap-3">
@@ -382,14 +405,21 @@ export default function Dashboard({ dados, mes, onMes, onEditar }: Props) {
               >
                 {moeda(resultadoMes)}
               </dd>
+              <dd className="text-[11px] leading-tight text-slate-500">{criterioMes}</dd>
             </div>
           </dl>
-          <p className="text-xs text-slate-500">
-            renda − despesas + devoluções = resultado
-            {devolucoes.length > 0
-              ? ` · ${devolucoes.length} crédito(s) da fatura em ${nomeMes(mes)}`
-              : ''}
-          </p>
+          <div className="space-y-1 border-t border-slate-100 pt-3 text-xs text-slate-500">
+            <p>renda − despesas + devoluções = resultado</p>
+            <p>
+              <strong className="font-semibold text-slate-600">Só lançamentos pagos:</strong>{' '}
+              {moeda(resultadoPago)} · {rotuloCriterio('pagos', resumo)}
+            </p>
+            {devolucoes.length > 0 && (
+              <p>
+                {devolucoes.length} crédito(s) da fatura em {nomeMes(mes)}
+              </p>
+            )}
+          </div>
         </CardContent>
       </Card>
 
@@ -398,19 +428,21 @@ export default function Dashboard({ dados, mes, onMes, onEditar }: Props) {
         <Donut
           titulo="Despesas por categoria"
           total={totalDespesas}
-          itens={despesasPorCategoria}
+          dados={despesasPorCategoria}
           config={configDespesas}
+          vazio="Nenhuma despesa neste mês."
         />
         <Donut
           titulo="Renda por categoria"
           total={totalRenda}
-          itens={rendaPorCategoria}
+          dados={rendaPorCategoria}
           config={configRenda}
+          vazio="Nenhuma renda neste mês."
         />
       </div>
 
-      {/* Ainda posso gastar + resumo dos orçamentos */}
-      <div className="grid gap-4 lg:grid-cols-2">
+      {/* Ainda posso gastar */}
+      {orcamentosAtivos.length > 0 && (
         <Card>
           <CardHeader className="pb-2">
             <CardTitle className="text-base">Ainda posso gastar</CardTitle>
@@ -419,84 +451,55 @@ export default function Dashboard({ dados, mes, onMes, onEditar }: Props) {
             <p
               className={cn(
                 'text-2xl font-bold tabular-nums',
-                aindaPossoGastar < 0 ? 'text-rose-600' : 'text-emerald-600',
+                aindaPossoGastar >= 0 ? 'text-emerald-600' : 'text-rose-600',
               )}
             >
               {moeda(aindaPossoGastar)}
             </p>
             <p className="text-xs text-slate-500">
-              {moeda(realizadoTotal)} gastos de {moeda(limiteTotal)} nos orçamentos de{' '}
-              {rotuloMesCurto(mes)}.
+              {moeda(realizadoTotal)} de {moeda(limiteTotal)} dos orçamentos do mês
             </p>
-            {orcamentosAtivos.length === 0 && (
-              <p className="text-sm text-slate-500">
-                Nenhum orçamento definido para este mês. Crie orçamentos na tela Orçamentos.
-              </p>
-            )}
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-base">Orçamentos do mês</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            {orcamentosAtivos.length === 0 && (
-              <p className="text-sm text-slate-500">Nenhum orçamento definido para este mês.</p>
-            )}
-            {orcamentosAtivos.map((o) => {
-              const cor = semaforo(o.realizado, o.limite)
-              return (
-                <div key={o.id} className="space-y-1">
-                  <div className="flex items-center justify-between gap-2 text-sm">
-                    <span className="flex min-w-0 items-center gap-2">
-                      <span
-                        aria-hidden="true"
-                        className="size-2.5 shrink-0 rounded-full"
-                        style={{ backgroundColor: o.cor }}
+            <ul role="list" className="space-y-2">
+              {orcamentosAtivos.map((o) => {
+                const cor = semaforo(o.realizado, o.limite)
+                const pct = o.limite > 0 ? Math.min(100, (o.realizado / o.limite) * 100) : 100
+                return (
+                  <li key={o.id}>
+                    <div className="flex items-baseline justify-between gap-2 text-sm">
+                      <span className="truncate text-slate-700">{o.nome}</span>
+                      <span className="shrink-0 text-xs tabular-nums text-slate-500">
+                        {moeda(o.realizado)} / {moeda(o.limite)}
+                      </span>
+                    </div>
+                    <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+                      <div
+                        className={cn(
+                          'h-full rounded-full',
+                          cor === 'verde' && 'bg-emerald-500',
+                          cor === 'amarelo' && 'bg-amber-500',
+                          cor === 'vermelho' && 'bg-rose-500',
+                        )}
+                        style={{ width: `${pct}%` }}
                       />
-                      <span className="truncate font-medium text-slate-700">{o.nome}</span>
-                    </span>
-                    <span className="shrink-0 tabular-nums text-slate-500">
-                      {moeda(o.realizado)} / {moeda(o.limite)}
-                    </span>
-                  </div>
-                  <div
-                    role="progressbar"
-                    aria-label={`Orçamento ${o.nome}: ${moeda(o.realizado)} de ${moeda(o.limite)}`}
-                    aria-valuenow={Math.round(o.realizado)}
-                    aria-valuemin={0}
-                    aria-valuemax={Math.round(o.limite)}
-                    className="h-2 overflow-hidden rounded-full bg-slate-100"
-                  >
-                    <div
-                      className={cn(
-                        'h-full rounded-full',
-                        cor === 'verde' && 'bg-emerald-500',
-                        cor === 'amarelo' && 'bg-amber-400',
-                        cor === 'vermelho' && 'bg-rose-500',
-                      )}
-                      style={{
-                        width: `${Math.min(100, o.limite ? (o.realizado / o.limite) * 100 : 100)}%`,
-                      }}
-                    />
-                  </div>
-                </div>
-              )
-            })}
+                    </div>
+                  </li>
+                )
+              })}
+            </ul>
           </CardContent>
         </Card>
-      </div>
+      )}
 
       {/* Últimos lançamentos */}
       <Card>
-        <CardHeader className="pb-2">
+        <CardHeader className="flex-row items-center justify-between pb-2">
           <CardTitle className="text-base">Últimos lançamentos</CardTitle>
+          <span className="text-xs text-slate-500">mais recentes</span>
         </CardHeader>
         <CardContent>
           {ultimos.length === 0 ? (
             <p className="py-6 text-center text-sm text-slate-500">
-              Nenhum lançamento registrado ainda.
+              Nenhum lançamento ainda. Lance o primeiro pelo botão “Novo”.
             </p>
           ) : (
             <ul role="list" className="divide-y divide-slate-100">
@@ -512,148 +515,150 @@ export default function Dashboard({ dados, mes, onMes, onEditar }: Props) {
               ))}
             </ul>
           )}
-          <Button
-            asChild
-            variant="ghost"
-            size="sm"
-            className="mt-2 gap-1 text-emerald-600 hover:text-emerald-700"
-          >
-            <a href="/lancamentos">
-              Ver todos os lançamentos
-              <ChevronRight aria-hidden="true" className="size-4" />
-            </a>
-          </Button>
         </CardContent>
       </Card>
 
-      <PainelFlutuante
-        painel={painel}
-        dados={dados as never}
-        mes={mes}
-        lista={painelDados.lista}
-        total={painelDados.total}
-        modo={painelDados.modo}
-        ajuste={painelDados.ajuste}
-        legenda={painelDados.legenda}
-        onFechar={() => setPainel(null)}
-        onEditar={(l) => {
-          onEditar(l)
-          setPainel(null)
-        }}
-      />
+      {painel && (
+        <PainelFlutuante
+          painel={painel}
+          dados={dados}
+          mes={mes}
+          lista={painelDados.lista}
+          total={painelDados.total}
+          modo={painelDados.modo}
+          ajuste={painelDados.ajuste}
+          legenda={painelDados.legenda}
+          onFechar={() => setPainel(null)}
+          onEditar={onEditar}
+        />
+      )}
     </div>
   )
 }
 
-/* ---- Donut ---- */
+/* ---- Donut de uma natureza por categoria ---- */
+
+type Fatia = { nome: string; valor: number; cor: string }
+
+function porCategoria(
+  lista: Lancamento[],
+  _tipo: 'receita' | 'despesa',
+  nomeDe: (id: string) => string,
+): Fatia[] {
+  const mapa = new Map<string, Fatia>()
+  for (const l of lista) {
+    const chave = l.categoria_id || 'sem'
+    const atual = mapa.get(chave)
+    if (atual) atual.valor += l.valor
+    else {
+      mapa.set(chave, {
+        nome: nomeDe(l.categoria_id),
+        valor: l.valor,
+        cor: corDaCategoria(chave),
+      })
+    }
+  }
+  return [...mapa.values()].sort((a, b) => b.valor - a.valor)
+}
+
+const PALETA = [
+  '#ef4444',
+  '#f97316',
+  '#f59e0b',
+  '#eab308',
+  '#84cc16',
+  '#22c55e',
+  '#10b981',
+  '#14b8a6',
+  '#06b6d4',
+  '#0ea5e9',
+  '#3b82f6',
+  '#6366f1',
+  '#8b5cf6',
+  '#a855f7',
+  '#d946ef',
+  '#ec4899',
+  '#f43f5e',
+  '#64748b',
+]
+
+function corDaCategoria(id: string): string {
+  let h = 0
+  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) % 997
+  return PALETA[h % PALETA.length]
+}
+
+function mapearConfig(fatias: Fatia[]): ChartConfig {
+  const cfg: ChartConfig = {}
+  for (const f of fatias) cfg[f.nome] = { label: f.nome, color: f.cor }
+  return cfg
+}
 
 function Donut({
   titulo,
   total,
-  itens,
+  dados,
   config,
+  vazio,
 }: {
   titulo: string
   total: number
-  itens: { nome: string; valor: number; fill: string }[]
+  dados: Fatia[]
   config: ChartConfig
+  vazio: string
 }) {
   return (
     <Card>
-      <CardHeader className="pb-0">
+      <CardHeader className="pb-1">
         <CardTitle className="text-base">{titulo}</CardTitle>
       </CardHeader>
-      <CardContent className="pt-2">
-        {itens.length === 0 ? (
-          <p className="py-10 text-center text-sm text-slate-500">Sem dados neste mês.</p>
+      <CardContent>
+        {dados.length === 0 ? (
+          <p className="py-8 text-center text-sm text-slate-500">{vazio}</p>
         ) : (
-          <div className="relative">
-            <ChartContainer config={config} className="mx-auto aspect-square max-h-64">
-              <PieChart>
-                <ChartTooltip cursor={false} content={<ChartTooltipContent hideLabel />} />
-                <Pie
-                  data={itens}
-                  dataKey="valor"
-                  nameKey="nome"
-                  innerRadius={60}
-                  outerRadius={95}
-                  strokeWidth={2}
-                >
-                  {itens.map((item) => (
-                    <Cell key={item.nome} fill={item.fill} />
-                  ))}
-                </Pie>
-              </PieChart>
-            </ChartContainer>
-            <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-              <span className="text-xs font-medium text-slate-500">Total</span>
-              <span className="text-base font-bold tabular-nums text-slate-900">
-                {moeda(total)}
-              </span>
+          <>
+            <p className="text-xl font-bold tabular-nums text-slate-900">{moeda(total)}</p>
+            <div className="mt-2 grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] sm:items-center">
+              <div className="relative mx-auto aspect-square w-full max-w-[190px]">
+                <ChartContainer config={config} className="mx-auto aspect-square h-[190px]">
+                  <PieChart>
+                    <ChartTooltip content={<ChartTooltipContent nameKey="nome" hideLabel />} />
+                    <Pie
+                      data={dados}
+                      dataKey="valor"
+                      nameKey="nome"
+                      innerRadius="58%"
+                      outerRadius="92%"
+                      strokeWidth={2}
+                      paddingAngle={dados.length > 1 ? 1.5 : 0}
+                    >
+                      {dados.map((f) => (
+                        <Cell key={f.nome} fill={f.cor} />
+                      ))}
+                    </Pie>
+                  </PieChart>
+                </ChartContainer>
+              </div>
+              <ul role="list" className="space-y-1 text-sm">
+                {dados.slice(0, 6).map((f) => (
+                  <li key={f.nome} className="flex items-center gap-2">
+                    <span
+                      aria-hidden="true"
+                      className="size-2.5 shrink-0 rounded-full"
+                      style={{ backgroundColor: f.cor }}
+                    />
+                    <span className="min-w-0 flex-1 truncate text-slate-600">{f.nome}</span>
+                    <span className="shrink-0 tabular-nums text-slate-500">{moeda(f.valor)}</span>
+                  </li>
+                ))}
+                {dados.length > 6 && (
+                  <li className="pl-4 text-xs text-slate-400">+{dados.length - 6} categoria(s)</li>
+                )}
+              </ul>
             </div>
-          </div>
-        )}
-        {itens.length > 0 && (
-          <ul role="list" className="mt-3 space-y-1.5">
-            {itens.slice(0, 6).map((item) => (
-              <li key={item.nome} className="flex items-center gap-2 text-xs">
-                <span
-                  aria-hidden="true"
-                  className="size-2.5 shrink-0 rounded-full"
-                  style={{ backgroundColor: item.fill }}
-                />
-                <span className="min-w-0 flex-1 truncate text-slate-600">{item.nome}</span>
-                <span className="shrink-0 font-semibold tabular-nums text-slate-800">
-                  {moeda(item.valor)}
-                </span>
-              </li>
-            ))}
-            {itens.length > 6 && (
-              <li className="text-xs text-slate-400">+ {itens.length - 6} outras categorias</li>
-            )}
-          </ul>
+          </>
         )}
       </CardContent>
     </Card>
-  )
-}
-
-/* ---- helpers ---- */
-
-const CORES = [
-  '#3b82f6',
-  '#22c55e',
-  '#f59e0b',
-  '#8b5cf6',
-  '#14b8a6',
-  '#f43f5e',
-  '#6366f1',
-  '#84cc16',
-  '#06b6d4',
-  '#e11d48',
-  '#a855f7',
-  '#0ea5e9',
-]
-
-function porCategoria(
-  lancamentos: Lancamento[],
-  tipo: 'receita' | 'despesa',
-  resolverNome: (id: string) => string,
-) {
-  const mapa = new Map<string, number>()
-  for (const l of lancamentos) {
-    if (l.tipo !== tipo) continue
-    const nome = resolverNome(l.categoria_id)
-    mapa.set(nome, (mapa.get(nome) || 0) + l.valor)
-  }
-  return [...mapa.entries()]
-    .map(([nome, valor]) => ({ nome, valor }))
-    .sort((a, b) => b.valor - a.valor)
-    .map((d, i) => ({ ...d, fill: CORES[i % CORES.length] }))
-}
-
-function mapearConfig(itens: { nome: string; fill: string }[]): ChartConfig {
-  return Object.fromEntries(
-    itens.map((item) => [item.nome, { label: item.nome, color: item.fill }]),
   )
 }

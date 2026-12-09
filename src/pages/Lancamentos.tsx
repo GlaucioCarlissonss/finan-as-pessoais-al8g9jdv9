@@ -30,6 +30,7 @@ import { moeda, rotuloData, rotuloMes } from '@/lib/format'
 import { diaDoConsumo, textoParcela, valorTotalCompra } from '@/lib/competencia'
 import { mesFatura } from '@/lib/fatura'
 import { FabNovo, Kpi, nomeCategoria, nomeDestino } from '@/components/pecas'
+import { resumoPeriodo, rotuloCriterio } from '@/lib/ajustes'
 import { ModalLancamento } from '@/components/ModalLancamento'
 import { DetalheLancamento } from '@/components/DetalheLancamento'
 import { BarraParcela } from '@/components/BarraParcela'
@@ -513,9 +514,19 @@ export default function Lancamentos({ dados, mes, onMes, podeEditar = true }: Pr
 
   const efetivados = filtrados.filter((l) => l.pago)
   const previstos = filtrados.filter((l) => !l.pago)
-  const totalRec = efetivados.filter((l) => l.tipo === 'receita').reduce((s, l) => s + l.valor, 0)
-  const totalDesp = efetivados.filter((l) => l.tipo === 'despesa').reduce((s, l) => s + l.valor, 0)
-
+  /* CÁLCULO ÚNICO (ordem do dono, 08/12/2026). Esta tela conta SÓ os pagos —
+     é o que ela sempre fez — e agora DIZ isso: o Início conta o mês inteiro e
+     as duas usavam o mesmo rótulo "Saldo do período". A soma sai de
+     resumoPeriodo(), a mesma função do Início e do Dashboard Financeiro.
+     `filtrados` já está restrito ao mês escolhido na própria tela. */
+  const resumo = useMemo(() => resumoPeriodo(filtrados), [filtrados])
+  const totalRec = resumo.pagos.renda
+  const totalDesp = resumo.pagos.despesas
+  const criterio = rotuloCriterio('pagos', resumo)
+  const efeitoPrevisto = previstos.reduce(
+    (s, l) => s + (l.tipo === 'despesa' ? -l.valor : l.valor),
+    0,
+  )
   function abrirNovo() {
     if (!podeEditar) return
     setEditando(null)
@@ -552,14 +563,37 @@ export default function Lancamentos({ dados, mes, onMes, podeEditar = true }: Pr
       </div>
 
       <div className="grid grid-cols-3 gap-3">
-        <Kpi titulo="Receitas do período" valor={moeda(totalRec)} destaque="verde" />
-        <Kpi titulo="Despesas do período" valor={moeda(totalDesp)} destaque="vermelho" />
         <Kpi
-          titulo="Saldo do período"
+          titulo="Receitas recebidas"
+          valor={moeda(totalRec)}
+          destaque="verde"
+          sub="só as pagas"
+        />
+        <Kpi
+          titulo="Despesas pagas"
+          valor={moeda(totalDesp)}
+          destaque="vermelho"
+          sub="só as pagas"
+        />
+        <Kpi
+          titulo="Saldo realizado"
           valor={moeda(totalRec - totalDesp)}
           destaque={totalRec - totalDesp >= 0 ? 'verde' : 'vermelho'}
+          sub={criterio}
         />
       </div>
+      <p className="rounded-lg border border-sky-100 bg-sky-50 px-3 py-2 text-xs text-sky-900">
+        Esta tela conta <strong>apenas lançamentos pagos</strong>. O Início conta o mês inteiro,
+        pagos e previstos — por isso o número de lá é diferente do daqui.
+        {previstos.length > 0 && (
+          <>
+            {' '}
+            Fora desta conta: <strong>{previstos.length}</strong>{' '}
+            {previstos.length === 1 ? 'previsto' : 'previstos'} ({moeda(efeitoPrevisto)} no
+            resultado).
+          </>
+        )}
+      </p>
 
       <Card className="p-4">
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">

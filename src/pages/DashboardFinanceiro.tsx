@@ -4,7 +4,13 @@
    CORREÇÃO DE DINHEIRO (08/12/2026): os cards diziam "Total de Receitas" e
    somavam estorno/desconto de fatura junto com salário. Agora são Renda,
    Devoluções (crédito da fatura) e Despesas, com o Resultado
-   renda − despesas + devoluções. */
+   renda − despesas + devoluções.
+
+   RÓTULO DO CRITÉRIO (ordem do dono, 08/12/2026 — via DONA): Início,
+   Lançamentos e este painel calculavam a mesma coisa com conjuntos diferentes e
+   o mesmo rótulo. Quem soma é resumoPeriodo(), em `@/lib/ajustes`; aqui é o mês
+   INTEIRO (pagos + previstos) e a tela diz isso, mostrando também o resultado
+   "só pagos" para ninguém achar que um dos dois números está errado. */
 import { useEffect, useState } from 'react'
 import { useToast } from '@/hooks/use-toast'
 import { useFinanceiroGrid } from '@/hooks/useFinanceiroGrid'
@@ -94,20 +100,35 @@ export default function DashboardFinanceiro() {
   const devolucoes = anual ? grid.anual.devolucoes : grid.devolucoes
   const despesas = anual ? grid.anual.despesas : grid.despesas
   const saldo = anual ? grid.anual.saldo : grid.saldo
-  const sufixoSaldo = anual ? 'no ano' : 'no mês'
 
   const cartoesResumo = (
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
       <Kpi titulo="Renda" valor={moeda(renda)} destaque="verde" />
       <Kpi titulo="Devoluções e estornos" valor={moeda(devolucoes)} destaque="neutro" />
-      <Kpi titulo="Despesas" valor={moeda(despesas)} destaque="vermelho" />
+      <Kpi
+        titulo="Despesas"
+        valor={moeda(despesas)}
+        destaque="vermelho"
+        sub={anual ? 'lançamentos do ano' : 'pagos + previstos do mês'}
+      />
       <Kpi
         titulo="Resultado"
         valor={moeda(saldo)}
         destaque={saldo >= 0 ? 'verde' : 'vermelho'}
-        sub={`${saldo >= 0 ? 'positivo' : 'negativo'} ${sufixoSaldo} · renda − despesas + devoluções`}
+        sub={anual ? 'renda − despesas + devoluções' : grid.criterio}
       />
     </div>
+  )
+
+  /* Rótulo do critério (ordem do dono): este painel conta o mês inteiro e o
+     diz; o número "só pagos" fica à vista para o outro número não parecer
+     errado. */
+  const faixaCriterio = anual ? null : (
+    <p className="rounded-lg border border-sky-100 bg-sky-50 px-3 py-2 text-xs text-sky-900">
+      Este painel conta <strong>todos os lançamentos do mês</strong> (pagos e previstos). Só os
+      pagos, o resultado seria <strong>{moeda(grid.resultadoPago)}</strong> — é o número que a tela
+      de Lançamentos mostra.
+    </p>
   )
 
   return (
@@ -211,6 +232,8 @@ export default function DashboardFinanceiro() {
               {cartoesResumo}
             </div>
           )}
+
+          {!carregando && faixaCriterio}
 
           {/* Grid de sanfonas */}
           <div className="space-y-6">

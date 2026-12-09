@@ -13,7 +13,7 @@ import pb from '@/lib/pocketbase/client'
 import { useRealtime } from '@/hooks/use-realtime'
 import { listar, listarLancamentos, urlAnexo, type Conta, type Lancamento } from '@/lib/dados'
 import { dePocketDate, mesAtual } from '@/lib/format'
-import { ehCreditoDeFatura } from '@/lib/ajustes'
+import { ehCreditoDeFatura, resumoPeriodo, rotuloCriterio } from '@/lib/ajustes'
 import type { Categoria, Cartao } from '@/lib/dados'
 import type {
   EstadoGrid,
@@ -167,6 +167,12 @@ export function useFinanceiroGrid(): EstadoGrid {
     [despesasDoMes],
   )
 
+  /* Critério do número (ordem do dono, 08/12/2026): este dashboard conta TODOS
+     os lançamentos do mês, pagos e previstos, e diz isso na tela. */
+  const resumoMes = useMemo(() => resumoPeriodo(lancamentos, mes, mes), [lancamentos, mes])
+  const criterio = rotuloCriterio('todos', resumoMes)
+  const resultadoPago = resumoMes.pagos.resultado
+
   const grupos = useMemo(() => {
     const montar = (de: Lancamento[]): GrupoFonte[] => {
       const mapa = new Map<string, Lancamento[]>()
@@ -291,6 +297,8 @@ export function useFinanceiroGrid(): EstadoGrid {
     devolucoes: totalDevolucoes,
     despesas: totalDespesas,
     saldo: totalRenda - totalDespesas + totalDevolucoes,
+    criterio,
+    resultadoPago,
     fontesRenda: grupos.renda,
     fontesDevolucoes: grupos.devolucoes,
     fontesDespesas: grupos.despesas,
