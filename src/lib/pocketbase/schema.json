@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-09T02:14:16.298Z",
+  "generatedAt": "2026-12-09T02:14:47.242Z",
   "collections": [
     {
       "name": "users",
@@ -519,8 +519,8 @@
       "name": "contas",
       "type": "base",
       "apiRules": {
-        "list": "@request.auth.id != '' && (user_id = @request.auth.id || (@collection.compartilhamentos.convidado_id = @request.auth.id && @collection.compartilhamentos.dono_id = user_id && @collection.compartilhamentos.status = \"ativo\" && (@collection.compartilhamentos.contas_txt = \"\" || @collection.compartilhamentos.contas_txt ~ id)))",
-        "view": "@request.auth.id != '' && (user_id = @request.auth.id || (@collection.compartilhamentos.convidado_id = @request.auth.id && @collection.compartilhamentos.dono_id = user_id && @collection.compartilhamentos.status = \"ativo\" && (@collection.compartilhamentos.contas_txt = \"\" || @collection.compartilhamentos.contas_txt ~ id)))",
+        "list": "@request.auth.id != '' && user_id = @request.auth.id",
+        "view": "@request.auth.id != '' && user_id = @request.auth.id",
         "create": "@request.auth.id != ''",
         "update": "@request.auth.id != '' && user_id = @request.auth.id",
         "delete": "@request.auth.id != '' && user_id = @request.auth.id"
@@ -604,8 +604,8 @@
       "name": "categorias_user",
       "type": "base",
       "apiRules": {
-        "list": "@request.auth.id != '' && (user_id = @request.auth.id || (@collection.compartilhamentos.convidado_id = @request.auth.id && @collection.compartilhamentos.dono_id = user_id && @collection.compartilhamentos.status = \"ativo\"))",
-        "view": "@request.auth.id != '' && (user_id = @request.auth.id || (@collection.compartilhamentos.convidado_id = @request.auth.id && @collection.compartilhamentos.dono_id = user_id && @collection.compartilhamentos.status = \"ativo\"))",
+        "list": "@request.auth.id != '' && user_id = @request.auth.id",
+        "view": "@request.auth.id != '' && user_id = @request.auth.id",
         "create": "@request.auth.id != ''",
         "update": "@request.auth.id != '' && user_id = @request.auth.id",
         "delete": "@request.auth.id != '' && user_id = @request.auth.id"
@@ -693,8 +693,8 @@
       "name": "cartoes_fatura",
       "type": "base",
       "apiRules": {
-        "list": "@request.auth.id != '' && (user_id = @request.auth.id || (@collection.compartilhamentos.convidado_id = @request.auth.id && @collection.compartilhamentos.dono_id = user_id && @collection.compartilhamentos.status = \"ativo\" && (@collection.compartilhamentos.cartoes_txt = \"\" || @collection.compartilhamentos.cartoes_txt ~ id)))",
-        "view": "@request.auth.id != '' && (user_id = @request.auth.id || (@collection.compartilhamentos.convidado_id = @request.auth.id && @collection.compartilhamentos.dono_id = user_id && @collection.compartilhamentos.status = \"ativo\" && (@collection.compartilhamentos.cartoes_txt = \"\" || @collection.compartilhamentos.cartoes_txt ~ id)))",
+        "list": "@request.auth.id != '' && user_id = @request.auth.id",
+        "view": "@request.auth.id != '' && user_id = @request.auth.id",
         "create": "@request.auth.id != ''",
         "update": "@request.auth.id != '' && user_id = @request.auth.id",
         "delete": "@request.auth.id != '' && user_id = @request.auth.id"
@@ -785,11 +785,11 @@
       "name": "lancamentos_user",
       "type": "base",
       "apiRules": {
-        "list": "@request.auth.id != '' && (user_id = @request.auth.id || (@collection.compartilhamentos.convidado_id = @request.auth.id && @collection.compartilhamentos.dono_id = user_id && @collection.compartilhamentos.status = \"ativo\"))",
-        "view": "@request.auth.id != '' && (user_id = @request.auth.id || (@collection.compartilhamentos.convidado_id = @request.auth.id && @collection.compartilhamentos.dono_id = user_id && @collection.compartilhamentos.status = \"ativo\"))",
-        "create": "@request.auth.id != '' && ((@request.body.user_id = @request.auth.id) || (@collection.compartilhamentos.convidado_id = @request.auth.id && @collection.compartilhamentos.dono_id = @request.body.user_id && @collection.compartilhamentos.status = \"ativo\" && (@collection.compartilhamentos.papel = \"editor\" || @collection.compartilhamentos.papel = \"administrador\") && (@collection.compartilhamentos.contas_txt = \"\" || (@request.body.conta_id != \"\" && @collection.compartilhamentos.contas_txt ~ @request.body.conta_id)) && (@collection.compartilhamentos.cartoes_txt = \"\" || (@request.body.cartao_id != \"\" && @collection.compartilhamentos.cartoes_txt ~ @request.body.cartao_id)) && (@collection.compartilhamentos.periodo_de = \"\" || @request.body.data >= @collection.compartilhamentos.periodo_de) && (@collection.compartilhamentos.periodo_ate = \"\" || @request.body.data <= @collection.compartilhamentos.periodo_ate)))",
-        "update": "@request.auth.id != '' && (user_id = @request.auth.id || (@collection.compartilhamentos.convidado_id = @request.auth.id && @collection.compartilhamentos.dono_id = user_id && @collection.compartilhamentos.status = \"ativo\" && (@collection.compartilhamentos.papel = \"editor\" || @collection.compartilhamentos.papel = \"administrador\") && (@collection.compartilhamentos.contas_txt = \"\" || conta_id != \"\" && @collection.compartilhamentos.contas_txt ~ conta_id) && (@collection.compartilhamentos.cartoes_txt = \"\" || cartao_id != \"\" && @collection.compartilhamentos.cartoes_txt ~ cartao_id) && (@collection.compartilhamentos.periodo_de = \"\" || data >= @collection.compartilhamentos.periodo_de) && (@collection.compartilhamentos.periodo_ate = \"\" || data <= @collection.compartilhamentos.periodo_ate)))",
-        "delete": "@request.auth.id != '' && (user_id = @request.auth.id || (@collection.compartilhamentos.convidado_id = @request.auth.id && @collection.compartilhamentos.dono_id = user_id && @collection.compartilhamentos.status = \"ativo\" && (@collection.compartilhamentos.papel = \"editor\" || @collection.compartilhamentos.papel = \"administrador\") && (@collection.compartilhamentos.contas_txt = \"\" || conta_id != \"\" && @collection.compartilhamentos.contas_txt ~ conta_id) && (@collection.compartilhamentos.cartoes_txt = \"\" || cartao_id != \"\" && @collection.compartilhamentos.cartoes_txt ~ cartao_id) && (@collection.compartilhamentos.periodo_de = \"\" || data >= @collection.compartilhamentos.periodo_de) && (@collection.compartilhamentos.periodo_ate = \"\" || data <= @collection.compartilhamentos.periodo_ate)))"
+        "list": "@request.auth.id != '' && user_id = @request.auth.id",
+        "view": "@request.auth.id != '' && user_id = @request.auth.id",
+        "create": "@request.auth.id != '' && @request.body.user_id = @request.auth.id",
+        "update": "@request.auth.id != '' && user_id = @request.auth.id",
+        "delete": "@request.auth.id != '' && user_id = @request.auth.id"
       },
       "fields": [
         {
