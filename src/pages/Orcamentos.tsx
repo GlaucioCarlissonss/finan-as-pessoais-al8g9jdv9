@@ -540,34 +540,36 @@ export default function Orcamentos({ dados, mes, onMes }: Props) {
       />
 
       {/* Nível 2b: o limite planejado é um número só, definido pelo usuário. */}
-      <Camada
-        profundidade={2}
-        titulo="Limite planejado"
-        subtitulo={ficha ? `${catDaFicha?.nome || ''} · ${rotuloMes(ficha.mes)}` : ''}
-        rotuloVoltar="Voltar para o orçamento"
-        onFechar={() => setVerLimite(false)}
-        className="sm:max-w-md"
-      >
-        <div className="space-y-3">
-          <div className="flex items-center justify-between text-sm">
-            <span className="text-slate-500">Limite definido por você</span>
-            <span className="text-base font-bold tabular-nums text-slate-900">
-              {moeda(ficha?.valor_limite || 0)}
-            </span>
+      {verLimite && (
+        <Camada
+          profundidade={2}
+          titulo="Limite planejado"
+          subtitulo={ficha ? `${catDaFicha?.nome || ''} · ${rotuloMes(ficha.mes)}` : ''}
+          rotuloVoltar="Voltar para o orçamento"
+          onFechar={() => setVerLimite(false)}
+          className="sm:max-w-md"
+        >
+          <div className="space-y-3">
+            <div className="flex items-center justify-between text-sm">
+              <span className="text-slate-500">Limite definido por você</span>
+              <span className="text-base font-bold tabular-nums text-slate-900">
+                {moeda(ficha?.valor_limite || 0)}
+              </span>
+            </div>
+            <div className="flex items-center justify-between text-sm">
+              <span className="text-slate-500">Já realizado no mês</span>
+              <span className="font-semibold tabular-nums text-slate-800">
+                {moeda(linhaDaFicha?.realizado || 0)}
+              </span>
+            </div>
+            <p className="text-xs text-slate-500">
+              Um orçamento é um número único, definido por você — não é soma de lançamentos. O que
+              se compara com ele é o realizado, que conta as despesas da categoria com competência
+              no mês, pagas e previstas.
+            </p>
           </div>
-          <div className="flex items-center justify-between text-sm">
-            <span className="text-slate-500">Já realizado no mês</span>
-            <span className="font-semibold tabular-nums text-slate-800">
-              {moeda(linhaDaFicha?.realizado || 0)}
-            </span>
-          </div>
-          <p className="text-xs text-slate-500">
-            Um orçamento é um número único, definido por você — não é soma de lançamentos. O que se
-            compara com ele é o realizado, que conta as despesas da categoria com competência no
-            mês, pagas e previstas.
-          </p>
-        </div>
-      </Camada>
+        </Camada>
+      )}
 
       <Dialog open={aberto} onOpenChange={setAberto}>
         <DialogContent className="sm:max-w-sm">

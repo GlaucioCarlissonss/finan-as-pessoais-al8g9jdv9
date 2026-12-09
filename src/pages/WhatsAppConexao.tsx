@@ -344,84 +344,93 @@ export default function WhatsAppConexao() {
       />
 
       {/* Camada 2a: o QR Code. */}
-      <Camada
-        profundidade={2}
-        titulo={`Conectar ${instancia || 'WhatsApp'}`}
-        subtitulo="Aparelhos conectados → Conectar aparelho → aponte a câmera"
-        rotuloVoltar="Voltar para a conexão"
-        onFechar={() => setModalQr(false)}
-        className="sm:max-w-md"
-      >
-        {estado === 'conectado' ? (
-          <div className="flex flex-col items-center gap-2 py-6 text-center">
-            <span className="flex size-14 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
-              <Check className="size-7" aria-hidden />
-            </span>
-            <p className="font-bold text-[#2F4676]">WhatsApp conectado!</p>
-          </div>
-        ) : (
-          <div className="flex flex-col items-center gap-3">
-            <div className="flex size-56 items-center justify-center overflow-hidden rounded-xl bg-[#1E2A4A]">
-              {carregandoQr ? (
-                <Loader2 className="size-8 animate-spin text-[#E5C05B]" aria-hidden />
-              ) : qr ? (
-                <img
-                  src={qr}
-                  alt="QR Code do WhatsApp"
-                  className="size-full bg-white object-contain p-2"
-                />
-              ) : (
-                <p className="px-4 text-center text-xs text-slate-300">
-                  {erroQr || 'Aguardando o QR Code…'}
-                </p>
-              )}
+      {modalQr && (
+        <Camada
+          profundidade={2}
+          titulo={`Conectar ${instancia || 'WhatsApp'}`}
+          subtitulo="Aparelhos conectados → Conectar aparelho → aponte a câmera"
+          rotuloVoltar="Voltar para a conexão"
+          onFechar={() => setModalQr(false)}
+          className="sm:max-w-md"
+        >
+          {estado === 'conectado' ? (
+            <div className="flex flex-col items-center gap-2 py-6 text-center">
+              <span className="flex size-14 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
+                <Check className="size-7" aria-hidden />
+              </span>
+              <p className="font-bold text-[#2F4676]">WhatsApp conectado!</p>
             </div>
-            <Button variant="outline" size="sm" onClick={() => void abrirQr()} className="gap-1.5">
-              <RefreshCw className="size-3.5" aria-hidden /> Gerar novo QR Code
-            </Button>
-          </div>
-        )}
-      </Camada>
+          ) : (
+            <div className="flex flex-col items-center gap-3">
+              <div className="flex size-56 items-center justify-center overflow-hidden rounded-xl bg-[#1E2A4A]">
+                {carregandoQr ? (
+                  <Loader2 className="size-8 animate-spin text-[#E5C05B]" aria-hidden />
+                ) : qr ? (
+                  <img
+                    src={qr}
+                    alt="QR Code do WhatsApp"
+                    className="size-full bg-white object-contain p-2"
+                  />
+                ) : (
+                  <p className="px-4 text-center text-xs text-slate-300">
+                    {erroQr || 'Aguardando o QR Code…'}
+                  </p>
+                )}
+              </div>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => void abrirQr()}
+                className="gap-1.5"
+              >
+                <RefreshCw className="size-3.5" aria-hidden /> Gerar novo QR Code
+              </Button>
+            </div>
+          )}
+        </Camada>
+      )}
 
       {/* Camada 2b: desconectar — pede ciência. */}
-      <Camada
-        profundidade={2}
-        titulo="Desconectar o WhatsApp"
-        subtitulo="Ao desconectar, isto deixa de funcionar:"
-        rotuloVoltar="Voltar para a conexão"
-        onFechar={() => setModalDesconectar(false)}
-        className="sm:max-w-md"
-        rodape={
-          <div className="flex justify-end gap-2">
-            <Button variant="outline" onClick={() => setModalDesconectar(false)}>
-              Cancelar
-            </Button>
-            <Button
-              onClick={() => void desconectar()}
-              disabled={!ciencia || desconectando}
-              className="gap-1.5 bg-rose-600 hover:bg-rose-700"
-            >
-              {desconectando ? <Loader2 className="size-4 animate-spin" aria-hidden /> : null}
-              Desconectar
-            </Button>
-          </div>
-        }
-      >
-        <ul className="space-y-1.5 text-sm text-slate-600" role="list">
-          <li>• Nenhuma mensagem será transformada em lançamento</li>
-          <li>• Você perde as confirmações no WhatsApp até reconectar</li>
-          <li>• Para voltar, será preciso ler o QR Code de novo com o celular</li>
-        </ul>
-        <label className="mt-3 flex items-start gap-2 text-sm text-slate-700">
-          <input
-            type="checkbox"
-            checked={ciencia}
-            onChange={(e) => setCiencia(e.target.checked)}
-            className="mt-0.5 size-4"
-          />
-          <span>Estou ciente e quero desconectar.</span>
-        </label>
-      </Camada>
+      {modalDesconectar && (
+        <Camada
+          profundidade={2}
+          titulo="Desconectar o WhatsApp"
+          subtitulo="Ao desconectar, isto deixa de funcionar:"
+          rotuloVoltar="Voltar para a conexão"
+          onFechar={() => setModalDesconectar(false)}
+          className="sm:max-w-md"
+          rodape={
+            <div className="flex justify-end gap-2">
+              <Button variant="outline" onClick={() => setModalDesconectar(false)}>
+                Cancelar
+              </Button>
+              <Button
+                onClick={() => void desconectar()}
+                disabled={!ciencia || desconectando}
+                className="gap-1.5 bg-rose-600 hover:bg-rose-700"
+              >
+                {desconectando ? <Loader2 className="size-4 animate-spin" aria-hidden /> : null}
+                Desconectar
+              </Button>
+            </div>
+          }
+        >
+          <ul className="space-y-1.5 text-sm text-slate-600" role="list">
+            <li>• Nenhuma mensagem será transformada em lançamento</li>
+            <li>• Você perde as confirmações no WhatsApp até reconectar</li>
+            <li>• Para voltar, será preciso ler o QR Code de novo com o celular</li>
+          </ul>
+          <label className="mt-3 flex items-start gap-2 text-sm text-slate-700">
+            <input
+              type="checkbox"
+              checked={ciencia}
+              onChange={(e) => setCiencia(e.target.checked)}
+              className="mt-0.5 size-4"
+            />
+            <span>Estou ciente e quero desconectar.</span>
+          </label>
+        </Camada>
+      )}
     </div>
   )
 }

@@ -446,43 +446,45 @@ export default function Categorias({ dados }: Props) {
 
       {/* Nível 2: as subcategorias da categoria da ficha. Cada uma abre a ficha
           dela (nível 3); fechar volta para a lista de subcategorias. */}
-      <Camada
-        profundidade={2}
-        titulo={`Subcategorias de ${fichaAtual?.nome || ''}`}
-        subtitulo={`${(fichaAtual && subcategorias.get(fichaAtual.id)?.length) || 0} subcategoria(s)`}
-        rotuloVoltar="Voltar para a categoria"
-        onFechar={() => setSubsAberta(false)}
-        className="sm:max-w-md"
-      >
-        <ul role="list" className="divide-y divide-slate-100">
-          {((fichaAtual && subcategorias.get(fichaAtual.id)) || []).map((s) => (
-            <li key={s.id}>
-              <button
-                type="button"
-                onClick={() => {
-                  setSubsAberta(false)
-                  setFicha(s)
-                }}
-                aria-label={`Ver detalhes de ${s.nome}`}
-                aria-haspopup="dialog"
-                className="flex w-full items-center gap-3 rounded-lg px-1 py-2.5 text-left hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <span
-                  aria-hidden="true"
-                  className="flex size-8 shrink-0 items-center justify-center rounded-full text-base"
-                  style={{ backgroundColor: s.cor + '22' }}
+      {subsAberta && (
+        <Camada
+          profundidade={2}
+          titulo={`Subcategorias de ${fichaAtual?.nome || ''}`}
+          subtitulo={`${(fichaAtual && subcategorias.get(fichaAtual.id)?.length) || 0} subcategoria(s)`}
+          rotuloVoltar="Voltar para a categoria"
+          onFechar={() => setSubsAberta(false)}
+          className="sm:max-w-md"
+        >
+          <ul role="list" className="divide-y divide-slate-100">
+            {((fichaAtual && subcategorias.get(fichaAtual.id)) || []).map((s) => (
+              <li key={s.id}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSubsAberta(false)
+                    setFicha(s)
+                  }}
+                  aria-label={`Ver detalhes de ${s.nome}`}
+                  aria-haspopup="dialog"
+                  className="flex w-full items-center gap-3 rounded-lg px-1 py-2.5 text-left hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  {s.icone || '❓'}
-                </span>
-                <span className="min-w-0 flex-1 truncate text-sm font-medium text-slate-900">
-                  {s.nome}
-                </span>
-                <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-slate-300" />
-              </button>
-            </li>
-          ))}
-        </ul>
-      </Camada>
+                  <span
+                    aria-hidden="true"
+                    className="flex size-8 shrink-0 items-center justify-center rounded-full text-base"
+                    style={{ backgroundColor: s.cor + '22' }}
+                  >
+                    {s.icone || '❓'}
+                  </span>
+                  <span className="min-w-0 flex-1 truncate text-sm font-medium text-slate-900">
+                    {s.nome}
+                  </span>
+                  <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-slate-300" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </Camada>
+      )}
 
       <Dialog open={aberto} onOpenChange={setAberto}>
         <DialogContent className="sm:max-w-sm">
