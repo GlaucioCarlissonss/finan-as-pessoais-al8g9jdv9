@@ -36,7 +36,13 @@
 ///   a) o registro tem de existir;
 ///   b) `user_id` tem de ser o alvo (sessão = o próprio; serviço = o do corpo);
 ///   c) `fonte = "importacao"` NUNCA é apagada, nem se o id vier na lista —
-///      é a trava que protege as faturas lidas (574 registros em 09/12);
+///      é a trava que protege as faturas lidas (574 registros em 09/12).
+///      UMA exceção, pedida e confirmada pelo dono em 09/12/2026: a carteira
+///      `83suw5nno8lzc8a` (ajuste.0412@financas.app) é cópia da fatura de
+///      dezembro dele, importada em duplicidade. Só para esse `user_id`, com
+///      `permitir_importacao: true` no corpo, a importação pode ser apagada.
+///      Qualquer outra conta continua recusando — a lista é literal no código,
+///      não vem do corpo, então não há como afrouxar a trava por requisição.
 ///   d) se o corpo trouxer `cartao_id`, o registro tem de ter esse cartão;
 ///   e) se o corpo trouxer `fonte`, o registro tem de ter essa fonte exata.
 ///
@@ -210,6 +216,17 @@ routerAdd('POST', '/backend/v1/lancamentos/apagar', (e) => {
   var filtroCartao = String(body.cartao_id || '').trim()
   var filtroFonte = String(body.fonte || '').trim()
 
+  // Exceção única e nominal (ver o contrato acima): só esta carteira, e só
+  // quando a chamada pede explicitamente. A lista fica no código — o corpo
+  // não escolhe conta nem afrouxa a regra.
+  var CONTAS_IMPORTACAO_LIBERADA = ['83suw5nno8lzc8a']
+  var podeImportacao = false
+  if (body.permitir_importacao === true) {
+    for (var q = 0; q < CONTAS_IMPORTACAO_LIBERADA.length; q++) {
+      if (CONTAS_IMPORTACAO_LIBERADA[q] === alvo) podeImportacao = true
+    }
+  }
+
   // ---------- conferência, um a um ----------
   var recusados = []
   var aprovados = []
@@ -231,7 +248,7 @@ routerAdd('POST', '/backend/v1/lancamentos/apagar', (e) => {
       continue
     }
     var fonteDoRegistro = String(r.getString('fonte') || '')
-    if (fonteDoRegistro === 'importacao') {
+    if (fonteDoRegistro === 'importacao' && !podeImportacao) {
       recusados.push({ id: atual, motivo: 'fonte_importacao_protegida' })
       continue
     }
@@ -321,11 +338,11 @@ routerAdd('POST', '/backend/v1/lancamentos/apagar', (e) => {
       acc.renda = Math.round(acc.renda * 100) / 100
       acc.devolucoes = Math.round(acc.devolucoes * 100) / 100
       acc.despesas = Math.round(acc.despesas * 100) / 100
-      acc.resultado = Math.round((acc.renda - acc.despesas + acc.devolucoes) * 100) / 100
+      // Devolução NÃO entra no resultado (regra do dono, 09/12/2026): renda − despesas.
+      acc.resultado = Math.round((acc.renda - acc.despesas) * 100) / 100
       return acc
     }
-    previstos.efeito =
-      Math.round((previstos.renda - previstos.despesas + previstos.devolucoes) * 100) / 100
+    previstos.efeito = Math.round((previstos.renda - previstos.despesas) * 100) / 100
     resumoDez = {
       todos: fechar(todos),
       pagos: fechar(pagos),
@@ -340,6 +357,7 @@ routerAdd('POST', '/backend/v1/lancamentos/apagar', (e) => {
     ok: true,
     via: via,
     aplicar: aplicar,
+    permitir_importacao: podeImportacao,
     user_id: alvo,
     recebidos: brutos.length,
     unicos: ids.length,
