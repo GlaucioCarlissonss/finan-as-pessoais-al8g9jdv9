@@ -522,11 +522,17 @@ export default function Lancamentos({ dados, mes, onMes, podeEditar = true }: Pr
   const resumo = useMemo(() => resumoPeriodo(filtrados), [filtrados])
   const totalRec = resumo.pagos.renda
   const totalDesp = resumo.pagos.despesas
+  /* DEFEITO MEDIDO E CORRIGIDO (09/12/2026, revisão da DONA): esta tela somava
+     `totalRec - totalDesp` na mão e ESQUECIA as devoluções. Em dez/2026 dava
+     −R$ 6.987,63 (10.000 − 16.987,63) em vez de −R$ 1.640,41
+     (−6.987,63 + 5.347,22). A Início nunca errou porque usava
+     `resumo.todos.resultado`, que já soma as devoluções. Agora as duas leem o
+     MESMO campo — só muda o filtro (`pagos` aqui, `todos` lá). Não existe mais
+     conta feita à mão nesta tela. */
+  const totalDev = resumo.pagos.devolucoes
+  const saldoRealizado = resumo.pagos.resultado
   const criterio = rotuloCriterio('pagos', resumo)
-  const efeitoPrevisto = previstos.reduce(
-    (s, l) => s + (l.tipo === 'despesa' ? -l.valor : l.valor),
-    0,
-  )
+  const efeitoPrevisto = resumo.previstos.efeito
   function abrirNovo() {
     if (!podeEditar) return
     setEditando(null)
@@ -562,7 +568,7 @@ export default function Lancamentos({ dados, mes, onMes, podeEditar = true }: Pr
         )}
       </div>
 
-      <div className="grid grid-cols-3 gap-3">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Kpi
           titulo="Receitas recebidas"
           valor={moeda(totalRec)}
@@ -575,16 +581,28 @@ export default function Lancamentos({ dados, mes, onMes, podeEditar = true }: Pr
           destaque="vermelho"
           sub="só as pagas"
         />
+        {/* Devoluções ficam à vista: sem esta coluna o número do saldo não se
+            explica na tela e o erro de 08/12 voltou a passar batido. */}
+        <Kpi
+          titulo="Devoluções recebidas"
+          valor={moeda(totalDev)}
+          destaque="neutro"
+          sub="estornos e descontos pagos"
+        />
         <Kpi
           titulo="Saldo realizado"
-          valor={moeda(totalRec - totalDesp)}
-          destaque={totalRec - totalDesp >= 0 ? 'verde' : 'vermelho'}
+          valor={moeda(saldoRealizado)}
+          destaque={saldoRealizado >= 0 ? 'verde' : 'vermelho'}
           sub={criterio}
         />
       </div>
       <p className="rounded-lg border border-sky-100 bg-sky-50 px-3 py-2 text-xs text-sky-900">
         Esta tela conta <strong>apenas lançamentos pagos</strong>. O Início conta o mês inteiro,
         pagos e previstos — por isso o número de lá é diferente do daqui.
+        <span className="mt-1 block tabular-nums">
+          Renda {moeda(totalRec)} − despesas {moeda(totalDesp)} + devoluções {moeda(totalDev)} ={' '}
+          <strong>{moeda(saldoRealizado)}</strong>
+        </span>
         {previstos.length > 0 && (
           <>
             {' '}
