@@ -6,12 +6,14 @@
    e a linha de resultado é renda − despesas (devolução fica fora, 09/12/2026).
 
    PILHA DE PAINÉIS (ordem do dono, 09/12/2026): "todo número, seja clicável e
-   abra a tela flutuante com o detalhamento". Nesta matriz isso vale para:
-     · CADA CÉLULA de mês de CADA fonte e de CADA linha de total;
-     · a célula de TOTAL (do ano) de cada fonte e de cada total;
-     · cada lançamento da sanfona.
-   A célula não navega: ela pede à página que abra o detalhamento por cima, e a
-   matriz continua montada atrás com o ano e a rolagem no lugar.
+   abra a tela flutuante com o detalhamento". Nesta matriz isso vale para CADA
+   célula de mês, a célula de TOTAL de cada fonte e de cada linha de total, e
+   cada lançamento da sanfona.
+
+   O VALOR CLICADO VAI JUNTO (campo `valor`): o painel mostra no rodapé o mesmo
+   número que estava na célula, e não a soma recalculada da lista. Sem isso, um
+   dado que chegue entre a montagem da matriz e o clique faz o rodapé discordar
+   da célula — que é o defeito que o dono já reclamou ("o rodapé não fecha").
  */
 import { useId, useState } from 'react'
 import type { FonteAnual, LancamentoGrid, ResumoAnual } from '@/types/financeiro'
@@ -49,6 +51,8 @@ export type CelulaAnual = {
   natureza: Natureza | 'saldo'
   /** 0..11 = mês; null = a coluna TOTAL (o ano inteiro). */
   indiceMes: number | null
+  /** Valor exato que estava na célula (o rodapé do painel usa este número). */
+  valor: number
   /** `cartao:x` / `conta:y` quando a célula é de uma fonte. */
   fonteId?: string
   /** Nome da fonte, para o título do painel. */
@@ -200,6 +204,7 @@ function LinhaFonteAnual({
                 onCelula?.({
                   natureza,
                   indiceMes: i,
+                  valor: v,
                   fonteId: fonte.id,
                   fonteNome: fonte.nome,
                 })
@@ -219,7 +224,13 @@ function LinhaFonteAnual({
           <button
             type="button"
             onClick={() =>
-              onCelula?.({ natureza, indiceMes: null, fonteId: fonte.id, fonteNome: fonte.nome })
+              onCelula?.({
+                natureza,
+                indiceMes: null,
+                valor: fonte.total,
+                fonteId: fonte.id,
+                fonteNome: fonte.nome,
+              })
             }
             aria-label={`Ver o total de ${fonte.nome} no ano (${moeda(fonte.total)})`}
             aria-haspopup="dialog"
@@ -326,7 +337,7 @@ function LinhaTotal({
         <td key={MESES_MAIUSCULO[i]} className="p-0 text-right">
           <button
             type="button"
-            onClick={() => onCelula?.({ natureza, indiceMes: i })}
+            onClick={() => onCelula?.({ natureza, indiceMes: i, valor: v })}
             aria-label={`Ver ${moeda(v)} de ${titulo} em ${MESES_MAIUSCULO[i]}`}
             aria-haspopup="dialog"
             className={cn(
@@ -341,7 +352,7 @@ function LinhaTotal({
       <td className="p-0 text-right">
         <button
           type="button"
-          onClick={() => onCelula?.({ natureza, indiceMes: null })}
+          onClick={() => onCelula?.({ natureza, indiceMes: null, valor: total })}
           aria-label={`Ver o total de ${titulo} no ano (${moeda(total)})`}
           aria-haspopup="dialog"
           className={cn(
@@ -378,7 +389,7 @@ export function TabelaAnual({
       <table className="w-full min-w-[900px] border-collapse text-sm">
         <caption className="sr-only">
           Renda, devoluções, despesas e resultado de {ano} por fonte e por mês. Cada célula abre o
-          detalhamento do mês.
+          detalhamento do mês de {ano}.
         </caption>
         <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
           <tr>

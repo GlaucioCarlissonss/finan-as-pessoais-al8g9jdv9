@@ -323,9 +323,9 @@ export default function DashboardFinanceiro() {
           },
           {
             rotulo: 'Resultado',
-            valor: moeda(somar(rendaF) - somar(despesaF)),
-            cor: somar(rendaF) - somar(despesaF) >= 0 ? 'receita' : 'despesa',
-            nota: 'renda − despesas',
+            valor: moeda(c.valor),
+            cor: c.valor >= 0 ? 'receita' : 'despesa',
+            nota: 'renda − despesas (o número da célula)',
           },
         ],
         rodape: `${escopo}${c.fonteId ? ` · ${c.fonteNome}` : ''}. Toque numa linha para abrir a lista.`,
@@ -338,7 +338,9 @@ export default function DashboardFinanceiro() {
       titulo: `${nome}${tituloDe(nat)} · ${escopo}`,
       subtitulo: `${lista.length} lançamento(s)`,
       lista,
-      total: somar(lista),
+      /* O rodapé mostra o NÚMERO DA CÉLULA, não a soma recalculada: se as duas
+         listas divergirem, a pilha avisa "não fecha" em vez de esconder. */
+      total: c.valor,
       modo: 'sem',
     })
   }
