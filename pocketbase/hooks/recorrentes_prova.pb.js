@@ -1,4 +1,4 @@
-﻿/// POST /backend/v1/recorrencias — diagnóstico, leitura, prova e limpeza.
+﻿/// POST /backend/v1/recorrencias/prova — diagnóstico, leitura, prova e limpeza.
 ///
 /// body { acao }
 ///   ambiente -> o que este runtime aceita e o estado da coleção recorrentes
@@ -16,7 +16,7 @@
 /// module" aqui (medido 09/12/2026). A regra é repetida dentro do callback.
 routerAdd(
   'POST',
-  '/backend/v1/recorrencias',
+  '/backend/v1/recorrencias/prova',
   (e) => {
     var uid = ''
     try {
