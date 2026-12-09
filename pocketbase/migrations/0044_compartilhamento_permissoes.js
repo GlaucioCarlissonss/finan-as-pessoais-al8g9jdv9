@@ -21,6 +21,14 @@
 // é um só por construção da expressão), então as condições valem para a MESMA
 // linha de convite — não dá para "casar" convidado de um convite com dono de
 // outro. É isso que impede o vazamento entre carteiras.
+//
+// CORREÇÃO DE SINTAXE (08/12/2026, esta rodada): a gramática de filtro do
+// PocketBase não é JavaScript. `''` (aspa simples vazia) e `email:lower`
+// derrubavam a validação da migração ("invalid formatted group", "unknown
+// function"), e `findCollectionByNameOrId` LANÇA quando a coleção não existe,
+// então o guard `if (!find…)` estourava "sql: no rows in result set". Tudo
+// abaixo usa `""` para texto vazio, comparação de e-mail direta e um
+// try/catch no guard. Nada mais foi mudado no desenho.
 migrate(
   (app) => {
     const users = '_pb_users_auth_'
@@ -40,16 +48,16 @@ migrate(
         name: 'compartilhamentos',
         type: 'base',
         listRule:
-          "@request.auth.id != '' && (dono_id = @request.auth.id || convidado_id = @request.auth.id || (status = 'pendente' && email = @request.auth.email))",
+          '@request.auth.id != "" && (dono_id = @request.auth.id || convidado_id = @request.auth.id || (status = "pendente" && email = @request.auth.email))',
         viewRule:
-          "@request.auth.id != '' && (dono_id = @request.auth.id || convidado_id = @request.auth.id || (status = 'pendente' && email = @request.auth.email))",
+          '@request.auth.id != "" && (dono_id = @request.auth.id || convidado_id = @request.auth.id || (status = "pendente" && email = @request.auth.email))',
         // Só o dono cria convite em nome do próprio dado, e nunca para si mesmo.
         createRule:
-          "@request.auth.id != '' && dono_id = @request.auth.id && email != @request.auth.email && convidado_id = ''",
+          '@request.auth.id != "" && dono_id = @request.auth.id && email != @request.auth.email && convidado_id = ""',
         // Só o dono muda papel e escopo. O convidado (aceitar/recusar) vai por
         // rota própria, nunca editando o registro.
-        updateRule: "@request.auth.id != '' && dono_id = @request.auth.id",
-        deleteRule: "@request.auth.id != '' && dono_id = @request.auth.id",
+        updateRule: '@request.auth.id != "" && dono_id = @request.auth.id',
+        deleteRule: '@request.auth.id != "" && dono_id = @request.auth.id',
         fields: [
           {
             name: 'dono_id',
@@ -140,7 +148,7 @@ migrate(
       ' && (@collection.compartilhamentos.periodo_ate = "" || data <= @collection.compartilhamentos.periodo_ate)'
 
     const leituraLanc =
-      "@request.auth.id != '' && (user_id = @request.auth.id || (" +
+      '@request.auth.id != "" && (user_id = @request.auth.id || (' +
       comum +
       ' && (@collection.compartilhamentos.todas_contas = true' +
       ' || (conta_id != "" && @collection.compartilhamentos.contas ?= conta_id))' +
@@ -154,7 +162,7 @@ migrate(
       '(@collection.compartilhamentos.papel = "editor" || @collection.compartilhamentos.papel = "administrador")'
 
     const escritaComum =
-      "@request.auth.id != '' && (user_id = @request.auth.id || (" +
+      '@request.auth.id != "" && (user_id = @request.auth.id || (' +
       comum +
       ' && ' +
       podeEscrever +
@@ -172,9 +180,9 @@ migrate(
     // Criar em nome da carteira: o convite é da carteira do DONO da linha que
     // está sendo criada (`user_id` do corpo), não da carteira de quem cria.
     lanc.createRule =
-      "@request.auth.id != '' && (" +
+      '@request.auth.id != "" && (' +
       '(@request.body.user_id = @request.auth.id) || (' +
-      '(@collection.compartilhamentos.convidado_id = @request.auth.id' +
+      '@collection.compartilhamentos.convidado_id = @request.auth.id' +
       ' && @collection.compartilhamentos.dono_id = @request.body.user_id' +
       ' && @collection.compartilhamentos.status = "ativo" && ' +
       podeEscrever +
@@ -193,7 +201,7 @@ migrate(
     // (mudar limite/cadastro de cartão de outra pessoa é decisão do dono).
     const contas = app.findCollectionByNameOrId('contas')
     contas.listRule =
-      "@request.auth.id != '' && (user_id = @request.auth.id || (" +
+      '@request.auth.id != "" && (user_id = @request.auth.id || (' +
       comum +
       ' && (@collection.compartilhamentos.todas_contas = true' +
       ' || @collection.compartilhamentos.contas ?= id)))'
@@ -202,7 +210,7 @@ migrate(
 
     const cartoes = app.findCollectionByNameOrId('cartoes_fatura')
     cartoes.listRule =
-      "@request.auth.id != '' && (user_id = @request.auth.id || (" +
+      '@request.auth.id != "" && (user_id = @request.auth.id || (' +
       comum +
       ' && (@collection.compartilhamentos.todos_cartoes = true' +
       ' || @collection.compartilhamentos.cartoes ?= id)))'
@@ -212,7 +220,7 @@ migrate(
     // Categorias: o convidado precisa ver o nome/cor para a tela não mostrar
     // "sem categoria" em tudo. Leitura acompanha o convite ativo.
     const cats = app.findCollectionByNameOrId('categorias_user')
-    cats.listRule = "@request.auth.id != '' && (user_id = @request.auth.id || (" + comum + '))'
+    cats.listRule = '@request.auth.id != "" && (user_id = @request.auth.id || (' + comum + '))'
     cats.viewRule = cats.listRule
     app.save(cats)
 
@@ -220,7 +228,7 @@ migrate(
   },
   (app) => {
     // Volta as regras ao estado anterior (só o dono) e remove a coleção.
-    const dono = "@request.auth.id != '' && user_id = @request.auth.id"
+    const dono = '@request.auth.id != "" && user_id = @request.auth.id'
     const nomes = ['lancamentos_user', 'contas', 'cartoes_fatura', 'categorias_user']
     for (let i = 0; i < nomes.length; i++) {
       try {
@@ -228,7 +236,7 @@ migrate(
         c.listRule = dono
         c.viewRule = dono
         if (nomes[i] === 'lancamentos_user') {
-          c.createRule = "@request.auth.id != '' && @request.body.user_id = @request.auth.id"
+          c.createRule = '@request.auth.id != "" && @request.body.user_id = @request.auth.id'
           c.updateRule = dono
           c.deleteRule = dono
         }
