@@ -2,8 +2,9 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { type DadosApp, saldoConta } from '@/hooks/useDados'
-import { criar, atualizar, remover, type Conta } from '@/lib/dados'
+import { criar, atualizar, remover, type Conta, type Lancamento } from '@/lib/dados'
 import { moeda } from '@/lib/format'
+import { PilhaLancamentos } from '@/components/PilhaLancamentos'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -40,6 +41,9 @@ export default function Contas({ dados }: Props) {
   const [erros, setErros] = useState<{ nome?: string; saldo_inicial?: string }>({})
   const [salvando, setSalvando] = useState(false)
   const [excluir, setExcluir] = useState<Conta | null>(null)
+  /* TELA FLUTUANTE EMPILHADA (pedido repetido do dono): clicar no saldo de uma
+     conta abre a lista dos lançamentos que formam aquele número. */
+  const [verSaldo, setVerSaldo] = useState<Conta | null>(null)
 
   function abrirNova() {
     setEditando(null)
@@ -164,21 +168,61 @@ export default function Contas({ dados }: Props) {
                   </div>
                 </CardHeader>
                 <CardContent>
-                  <p className="text-xs text-slate-500">Saldo atual</p>
-                  <p
-                    className={`text-2xl font-bold tabular-nums ${saldo < 0 ? 'text-rose-600' : 'text-slate-900'}`}
+                  {/* O SALDO É CLICÁVEL (pedido repetido do dono: todo número abre
+                      tela flutuante empilhada). Abre os lançamentos pagos que
+                      formam o número, com o saldo inicial como linha de ajuste. */}
+                  <button
+                    type="button"
+                    onClick={() => setVerSaldo(c)}
+                    aria-label={`Ver os lançamentos que formam o saldo de ${c.nome}`}
+                    aria-haspopup="dialog"
+                    className="rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
-                    {moeda(saldo)}
-                  </p>
-                  <p className="mt-1 text-xs text-slate-400">
-                    Saldo inicial: {moeda(c.saldo_inicial)}
-                  </p>
+                    <p className="text-xs text-slate-500">Saldo atual</p>
+                    <p
+                      className={`text-2xl font-bold tabular-nums ${saldo < 0 ? 'text-rose-600' : 'text-slate-900'}`}
+                    >
+                      {moeda(saldo)}
+                    </p>
+                    <p className="mt-1 text-xs text-slate-400">
+                      Saldo inicial: {moeda(c.saldo_inicial)} · ver lançamentos
+                    </p>
+                  </button>
                 </CardContent>
               </Card>
             )
           })}
         </div>
       )}
+
+      {/* Tela flutuante empilhada do saldo da conta (pedido repetido do dono):
+          a lista dos lançamentos pagos que formam o número, com o saldo inicial
+          como ajuste — o rodapé fecha exatamente com o card. */}
+      <PilhaLancamentos
+        aberta={verSaldo !== null}
+        titulo={verSaldo ? `Saldo de ${verSaldo.nome}` : 'Saldo da conta'}
+        subtitulo={
+          verSaldo
+            ? `${lancamentos.filter((l) => l.conta_id === verSaldo.id && l.pago).length} lançamento(s) pago(s) + saldo inicial`
+            : undefined
+        }
+        lista={
+          verSaldo
+            ? lancamentos
+                .filter((l: Lancamento) => l.conta_id === verSaldo.id && l.pago)
+                .sort((a: Lancamento, b: Lancamento) => a.data.localeCompare(b.data))
+            : []
+        }
+        total={verSaldo ? saldoConta(verSaldo, lancamentos) : 0}
+        modo="com"
+        ajuste={verSaldo ? verSaldo.saldo_inicial || 0 : 0}
+        categorias={dados.categorias}
+        contas={contas}
+        cartoes={dados.cartoes}
+        lancamentos={lancamentos}
+        onSalvo={dados.recarregar}
+        onFechar={() => setVerSaldo(null)}
+      />
 
       <Dialog open={aberto} onOpenChange={setAberto}>
         <DialogContent className="sm:max-w-sm">
