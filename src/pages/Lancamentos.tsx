@@ -1,18 +1,27 @@
 /* Lançamentos: tabela filtrável por mês, tipo, categoria, conta/cartão e busca,
    separando efetivados de previstos (futuros).
 
-   Pedido do dono (08/12/2026): a lista não mostrava o dia da compra, qual
-   parcela era aquela nem o valor cheio da compra. Agora são colunas:
+   Pedido do dono (08/12/2026), primeira rodada: a lista não mostrava o dia da
+   compra, qual parcela era aquela nem o valor cheio da compra. Passou a ter as
+   colunas: Data do consumo | Descrição | Categoria | Destino | Parcela | Valor
+   total | Valor.
 
-     Data do consumo | Descrição | Categoria | Destino | Parcela | Valor total | Valor
+   Segunda rodada (mesmo dia): "no mobile fica muito distante, eu tenho que
+   ficar puxando" -> no celular é LISTA DE CARTÕES (nada de rolagem lateral) e
+   cada cabeçalho ordena.
 
-   AJUSTES DE 08/12 (ordem do dono, mais tarde no mesmo dia):
-     - "no mobile fica muito distante, eu tenho que ficar puxando": a tabela de
-       52rem com rolagem horizontal obrigava a arrastar. No celular agora é
-       LISTA DE CARTÕES (uma linha = um cartão, tudo empilhado, sem rolagem
-       lateral); a tabela só aparece de 768 px para cima.
-     - "colocar ordenador, quando clicar no cabeçalho da coluna": cada cabeçalho
-       ordena por aquela coluna, e clicar de novo inverte.
+   Terceira rodada (o print dele com 5 cartões idênticos de R$ 273,00 todos
+   mostrando só "Sem categoria / Cartão Itaú / 01 dez 26 / Anexo -"):
+   a lista mobile ESCONDIA a compra. Agora, no celular, a descrição original
+   aparece INTEIRA (sem `truncate`, quebrando linha) e a parcela vem escrita
+   "N de M" com a barra de pontos. Cinco parcelas iguais deixam de ser
+   indistinguíveis.
+
+   TELA FLUTUANTE EMPILHADA (pedido do dono): clicar na linha abre o detalhe
+   POR CIMA da lista (nível 2), e de lá "Editar" abre o modal por cima do
+   detalhe (nível 3). Fechar volta um nível, nunca para a tela inicial.
+   Os botões de editar/excluir de cada linha continuam existindo e fazem o que
+   faziam antes (não são mais o único caminho para o detalhe).
 */
 import { useMemo, useState } from 'react'
 import { type DadosApp } from '@/hooks/useDados'
@@ -22,6 +31,8 @@ import { diaDoConsumo, textoParcela, valorTotalCompra } from '@/lib/competencia'
 import { mesFatura } from '@/lib/fatura'
 import { FabNovo, Kpi, nomeCategoria, nomeDestino } from '@/components/pecas'
 import { ModalLancamento } from '@/components/ModalLancamento'
+import { DetalheLancamento } from '@/components/DetalheLancamento'
+import { BarraParcela } from '@/components/BarraParcela'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -47,7 +58,7 @@ import { deslocarMes } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { ArrowDown, ArrowUp, ChevronsUpDown, Pencil, Plus, Trash2 } from 'lucide-react'
 
-type Props = { dados: DadosApp; mes: string; onMes: (m: string) => void }
+type Props = { dados: DadosApp; mes: string; onMes: (m: string) => void; podeEditar?: boolean }
 
 type Coluna = 'consumo' | 'descricao' | 'categoria' | 'destino' | 'parcela' | 'total' | 'valor'
 type Ordem = { coluna: Coluna; desc: boolean }
@@ -57,6 +68,8 @@ type LinhaProps = {
   dados: DadosApp
   onEditar: (l: Lancamento) => void
   onExcluir: (l: Lancamento) => void
+  onAbrir: (l: Lancamento) => void
+  podeEditar: boolean
 }
 
 /** Valor de ordenação de cada coluna. Texto vai em minúsculo sem acento. */
@@ -81,9 +94,8 @@ function chaveOrdenacao(l: Lancamento, coluna: Coluna, dados: DadosApp): string 
       return valorTotalCompra(l)
     case 'valor':
       /* Revisão de 08/12: era `receita ? -valor : valor`, e a receita de
-         R$ 100 vinha antes da despesa de R$ 900 na crescente (chaves -100
-         e 900). Agora a chave é o valor COM sinal: despesa negativa,
-         receita positiva — crescente começa na despesa maior. */
+         R$ 100 vinha antes da despesa de R$ 900 na crescente. Agora a chave é o
+         valor COM sinal: despesa negativa, receita positiva. */
       return l.tipo === 'receita' ? l.valor : -l.valor
     default:
       return 0
@@ -95,12 +107,15 @@ function CelulaAcoes({
   cat,
   onEditar,
   onExcluir,
+  podeEditar,
 }: {
   l: Lancamento
   cat: { nome: string }
   onEditar: (l: Lancamento) => void
   onExcluir: (l: Lancamento) => void
+  podeEditar: boolean
 }) {
+  if (!podeEditar) return null
   return (
     <div className="flex justify-end gap-0.5">
       <Button
@@ -125,51 +140,74 @@ function CelulaAcoes({
   )
 }
 
-/** Celular: um cartão por lançamento. Nada de rolagem lateral. */
-function CartaoLinha({ l, dados, onEditar, onExcluir }: LinhaProps) {
+/** Celular: um cartão por lançamento. Nada de rolagem lateral, nada truncado. */
+function CartaoLinha({ l, dados, onEditar, onExcluir, onAbrir, podeEditar }: LinhaProps) {
   const cat = nomeCategoria(l, dados.categorias)
   const parcela = textoParcela(l.parcela_num, l.parcela_total)
   const totalCompra = valorTotalCompra(l)
   return (
     <li className="rounded-xl border border-slate-200 bg-white p-3">
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          <p className="truncate text-sm font-medium text-slate-900">{l.descricao || cat.nome}</p>
-          <p className="mt-0.5 text-xs text-slate-500">
-            {rotuloData(diaDoConsumo(l))} · {cat.icone} {cat.nome}
+      {/* A linha inteira abre o detalhe empilhado; os botões de ação ficam
+          fora do botão (botão dentro de botão não é clicável). */}
+      <button
+        type="button"
+        onClick={() => onAbrir(l)}
+        aria-label={`Ver detalhes de ${l.descricao || cat.nome}`}
+        aria-haspopup="dialog"
+        className="w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            {/* Descrição original INTEIRA: o print do dono mostrava a compra
+                escondida atrás de um texto truncado. */}
+            <p className="break-words text-sm font-medium text-slate-900">
+              {l.descricao || cat.nome}
+            </p>
+            <p className="mt-0.5 text-xs text-slate-500">
+              {rotuloData(diaDoConsumo(l))} · {cat.icone} {cat.nome}
+            </p>
+          </div>
+          <p
+            className={cn(
+              'shrink-0 text-sm font-semibold tabular-nums',
+              l.tipo === 'receita' ? 'text-emerald-600' : 'text-rose-600',
+            )}
+          >
+            {l.tipo === 'receita' ? '+' : '−'} {moeda(l.valor)}
           </p>
         </div>
-        <p
-          className={cn(
-            'shrink-0 text-sm font-semibold tabular-nums',
-            l.tipo === 'receita' ? 'text-emerald-600' : 'text-rose-600',
-          )}
-        >
-          {l.tipo === 'receita' ? '+' : '−'} {moeda(l.valor)}
-        </p>
-      </div>
 
-      <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
-        <div className="col-span-2 flex items-baseline gap-1">
-          <dt className="text-slate-400">Destino</dt>
-          <dd className="truncate text-slate-600">
-            {nomeDestino(l, dados.contas, dados.cartoes)}
-            {l.cartao_id && (
-              <span className="text-slate-400"> · fatura {rotuloMes(mesFatura(l))}</span>
-            )}
-          </dd>
-        </div>
-        <div className="flex items-baseline gap-1">
-          <dt className="text-slate-400">Parcela</dt>
-          <dd className="tabular-nums text-slate-600">{parcela || 'à vista'}</dd>
-        </div>
-        <div className="flex items-baseline gap-1">
-          <dt className="text-slate-400">Total</dt>
-          <dd className="tabular-nums text-slate-600">
-            {totalCompra > 0 ? moeda(totalCompra) : '—'}
-          </dd>
-        </div>
-      </dl>
+        <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
+          <div className="col-span-2 flex items-baseline gap-1">
+            <dt className="text-slate-400">Destino</dt>
+            <dd className="min-w-0 truncate text-slate-600">
+              {nomeDestino(l, dados.contas, dados.cartoes)}
+              {l.cartao_id && (
+                <span className="text-slate-400"> · fatura {rotuloMes(mesFatura(l))}</span>
+              )}
+            </dd>
+          </div>
+          <div className="flex items-baseline gap-1">
+            <dt className="text-slate-400">Parcela</dt>
+            <dd className="tabular-nums text-slate-600">
+              {parcela ? (
+                <span className="inline-flex flex-col gap-1">
+                  <span>{parcela}</span>
+                  <BarraParcela num={l.parcela_num} total={l.parcela_total} />
+                </span>
+              ) : (
+                'à vista'
+              )}
+            </dd>
+          </div>
+          <div className="flex items-baseline gap-1">
+            <dt className="text-slate-400">Total</dt>
+            <dd className="tabular-nums text-slate-600">
+              {totalCompra > 0 ? moeda(totalCompra) : '—'}
+            </dd>
+          </div>
+        </dl>
+      </button>
 
       <div className="mt-2 flex items-center justify-between">
         <div>
@@ -187,7 +225,13 @@ function CartaoLinha({ l, dados, onEditar, onExcluir }: LinhaProps) {
             </span>
           )}
         </div>
-        <CelulaAcoes l={l} cat={cat} onEditar={onEditar} onExcluir={onExcluir} />
+        <CelulaAcoes
+          l={l}
+          cat={cat}
+          onEditar={onEditar}
+          onExcluir={onExcluir}
+          podeEditar={podeEditar}
+        />
       </div>
     </li>
   )
@@ -231,7 +275,7 @@ function BotaoColuna({
   )
 }
 
-function LinhaTabela({ l, dados, onEditar, onExcluir }: LinhaProps) {
+function LinhaTabela({ l, dados, onEditar, onExcluir, onAbrir, podeEditar }: LinhaProps) {
   const cat = nomeCategoria(l, dados.categorias)
   const parcela = textoParcela(l.parcela_num, l.parcela_total)
   const totalCompra = valorTotalCompra(l)
@@ -241,7 +285,15 @@ function LinhaTabela({ l, dados, onEditar, onExcluir }: LinhaProps) {
         {rotuloData(diaDoConsumo(l))}
       </td>
       <td className="min-w-[12rem] py-2.5 pr-3">
-        <span className="text-sm font-medium text-slate-900">{l.descricao || cat.nome}</span>
+        <button
+          type="button"
+          onClick={() => onAbrir(l)}
+          aria-label={`Ver detalhes de ${l.descricao || cat.nome}`}
+          aria-haspopup="dialog"
+          className="break-words text-left text-sm font-medium text-slate-900 hover:text-emerald-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          {l.descricao || cat.nome}
+        </button>
         {!l.pago && (
           <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700">
             previsto
@@ -295,7 +347,13 @@ function LinhaTabela({ l, dados, onEditar, onExcluir }: LinhaProps) {
         {l.tipo === 'receita' ? '+' : '−'} {moeda(l.valor)}
       </td>
       <td className="whitespace-nowrap py-1.5 pl-1">
-        <CelulaAcoes l={l} cat={cat} onEditar={onEditar} onExcluir={onExcluir} />
+        <CelulaAcoes
+          l={l}
+          cat={cat}
+          onEditar={onEditar}
+          onExcluir={onExcluir}
+          podeEditar={podeEditar}
+        />
       </td>
     </tr>
   )
@@ -307,12 +365,16 @@ function Tabela({
   dados,
   onEditar,
   onExcluir,
+  onAbrir,
+  podeEditar,
 }: {
   lista: Lancamento[]
   vazio: string
   dados: DadosApp
   onEditar: (l: Lancamento) => void
   onExcluir: (l: Lancamento) => void
+  onAbrir: (l: Lancamento) => void
+  podeEditar: boolean
 }) {
   const [ordem, setOrdem] = useState<Ordem>({ coluna: 'consumo', desc: false })
 
@@ -339,14 +401,20 @@ function Tabela({
 
   return (
     <>
-      {/* Celular: cartões empilhados, sem rolagem lateral. */}
       <ul role="list" className="space-y-2 md:hidden">
         {ordenada.map((l) => (
-          <CartaoLinha key={l.id} l={l} dados={dados} onEditar={onEditar} onExcluir={onExcluir} />
+          <CartaoLinha
+            key={l.id}
+            l={l}
+            dados={dados}
+            onEditar={onEditar}
+            onExcluir={onExcluir}
+            onAbrir={onAbrir}
+            podeEditar={podeEditar}
+          />
         ))}
       </ul>
 
-      {/* De 768 px para cima: tabela com ordenação no cabeçalho. */}
       <div className="hidden md:block">
         <table className="w-full border-collapse text-left">
           <thead>
@@ -403,6 +471,8 @@ function Tabela({
                 dados={dados}
                 onEditar={onEditar}
                 onExcluir={onExcluir}
+                onAbrir={onAbrir}
+                podeEditar={podeEditar}
               />
             ))}
           </tbody>
@@ -412,7 +482,7 @@ function Tabela({
   )
 }
 
-export default function Lancamentos({ dados, mes, onMes }: Props) {
+export default function Lancamentos({ dados, mes, onMes, podeEditar = true }: Props) {
   const { lancamentos, categorias, contas, cartoes, recarregar } = dados
   const [tipo, setTipo] = useState<'todos' | 'receita' | 'despesa'>('todos')
   const [categoria, setCategoria] = useState('todas')
@@ -422,6 +492,8 @@ export default function Lancamentos({ dados, mes, onMes }: Props) {
   const [editando, setEditando] = useState<Lancamento | null>(null)
   const [excluir, setExcluir] = useState<Lancamento | null>(null)
   const [somenteMes, setSomenteMes] = useState(true)
+  /* Detalhe empilhado (nível 2) por cima da lista desta tela. */
+  const [detalhe, setDetalhe] = useState<Lancamento | null>(null)
 
   const filtrados = useMemo(() => {
     const termo = busca.trim().toLowerCase()
@@ -445,6 +517,7 @@ export default function Lancamentos({ dados, mes, onMes }: Props) {
   const totalDesp = efetivados.filter((l) => l.tipo === 'despesa').reduce((s, l) => s + l.valor, 0)
 
   function abrirNovo() {
+    if (!podeEditar) return
     setEditando(null)
     setModal(true)
   }
@@ -460,16 +533,22 @@ export default function Lancamentos({ dados, mes, onMes }: Props) {
     }
   }
 
+  /* O detalhe acha a versão nova do registro depois de salvar (o estado local
+     guardado é só o id, via objeto — aqui basta reencontrar por id). */
+  const detalheAtual = detalhe ? lancamentos.find((l) => l.id === detalhe.id) || detalhe : null
+
   return (
     <div className="space-y-4 p-4">
       <div className="flex items-center justify-between gap-2">
         <h1 className="text-xl font-bold text-slate-900">Lançamentos</h1>
-        <Button
-          onClick={abrirNovo}
-          className="hidden bg-emerald-500 hover:bg-emerald-600 md:inline-flex"
-        >
-          <Plus aria-hidden="true" /> Novo lançamento
-        </Button>
+        {podeEditar && (
+          <Button
+            onClick={abrirNovo}
+            className="hidden bg-emerald-500 hover:bg-emerald-600 md:inline-flex"
+          >
+            <Plus aria-hidden="true" /> Novo lançamento
+          </Button>
+        )}
       </div>
 
       <div className="grid grid-cols-3 gap-3">
@@ -590,6 +669,8 @@ export default function Lancamentos({ dados, mes, onMes }: Props) {
             lista={efetivados}
             vazio="Nenhum lançamento efetivado com esses filtros."
             dados={dados}
+            onAbrir={setDetalhe}
+            podeEditar={podeEditar}
             onEditar={(x) => {
               setEditando(x)
               setModal(true)
@@ -603,8 +684,10 @@ export default function Lancamentos({ dados, mes, onMes }: Props) {
           </h2>
           <Tabela
             lista={previstos}
-            vazio="Nenhum lançamento previsto."
+            vazio="Nenhum lançamento previsto com esses filtros."
             dados={dados}
+            onAbrir={setDetalhe}
+            podeEditar={podeEditar}
             onEditar={(x) => {
               setEditando(x)
               setModal(true)
@@ -614,18 +697,37 @@ export default function Lancamentos({ dados, mes, onMes }: Props) {
         </CardContent>
       </Card>
 
-      <FabNovo onClick={abrirNovo} />
+      {podeEditar && <FabNovo onClick={abrirNovo} />}
 
-      <ModalLancamento
-        aberto={modal}
-        onAberto={setModal}
+      {/* Nível 2: por cima da lista desta tela. */}
+      <DetalheLancamento
+        lancamento={detalheAtual}
         categorias={categorias}
         contas={contas}
         cartoes={cartoes}
-        original={editando}
-        lancamentos={lancamentos}
-        onSalvo={recarregar}
+        profundidade={1}
+        podeEditar={podeEditar}
+        onFechar={() => setDetalhe(null)}
+        onEditar={(l) => {
+          setEditando(l)
+          setModal(true)
+        }}
       />
+
+      {/* Nível 3 (edição) — acima do detalhe quando os dois estão abertos. */}
+      {podeEditar && (
+        <ModalLancamento
+          aberto={modal}
+          onAberto={setModal}
+          categorias={categorias}
+          contas={contas}
+          cartoes={cartoes}
+          original={editando}
+          lancamentos={lancamentos}
+          onSalvo={recarregar}
+          nivel={detalhe ? 40 : 0}
+        />
+      )}
 
       <AlertDialog open={Boolean(excluir)} onOpenChange={(v) => !v && setExcluir(null)}>
         <AlertDialogContent>

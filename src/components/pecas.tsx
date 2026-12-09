@@ -1,4 +1,11 @@
-/* Peças compartilhadas das telas: KPIs, linha de lançamento e botão flutuante. */
+/* Peças compartilhadas das telas: KPIs, linha de lançamento e botão flutuante.
+ *
+ * LINHA DE LANÇAMENTO (ordem do dono, 08/12/2026): o print dele tinha 5 cartões
+ * idênticos "[Estorno] CANC PARCELA S", R$ 273,00 cada, todos mostrando só
+ * "Sem categoria / Cartão Itaú / 01 dez 26 / Anexo -". A descrição original
+ * estava truncada e a parcela não aparecia. Agora a descrição quebra linha
+ * (não é cortada) e o rodapé traz "parcela N de M" quando é parcelada.
+ */
 import { NavLink } from 'react-router-dom'
 import type { Categoria, Conta, Cartao, Lancamento } from '@/lib/dados'
 import { rotuloData, rotuloMes } from '@/lib/format'
@@ -70,6 +77,7 @@ export function LinhaLancamento({
   onExcluir,
 }: LinhaProps) {
   const cat = nomeCategoria(l, categorias)
+  const parcela = textoParcela(l.parcela_num, l.parcela_total)
   return (
     <li className="flex items-center gap-3 py-2.5">
       <span
@@ -80,20 +88,19 @@ export function LinhaLancamento({
         {cat.icone}
       </span>
       <div className="min-w-0 flex-1">
-        <p className="truncate text-sm font-medium text-slate-900">
+        {/* Sem `truncate`: a descrição faz parte da informação. */}
+        <p className="break-words text-sm font-medium text-slate-900">
           {l.descricao || cat.nome}
           {!l.pago && (
-            <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700">
+            <span className="ml-2 whitespace-nowrap rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700">
               previsto
             </span>
           )}
         </p>
-        <p className="truncate text-xs text-slate-500">
+        <p className="text-xs text-slate-500">
           {rotuloData(diaDoConsumo(l))} · {cat.nome} · {nomeDestino(l, contas, cartoes)}
           {l.cartao_id && ` · fatura ${rotuloMes(mesFatura(l))}`}
-          {l.parcela_total && l.parcela_total > 1 && l.parcela_num
-            ? ` · parcela ${textoParcela(l.parcela_num, l.parcela_total)}`
-            : ''}
+          {parcela ? ` · parcela ${parcela}` : ''}
           {l.tags
             ? ` · ${l.tags
                 .split(',')
@@ -109,7 +116,6 @@ export function LinhaLancamento({
         )}
       >
         {l.tipo === 'receita' ? '+' : '−'}{' '}
-        {(l.tipo === 'receita' ? 1 : -1) * l.valor === 0 ? '' : ''}
         {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(l.valor)}
       </span>
       {(onEditar || onExcluir) && (

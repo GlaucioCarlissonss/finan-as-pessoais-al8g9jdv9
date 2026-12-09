@@ -16,9 +16,11 @@ export type LancamentoGrid = {
   anexo: string | null
   /** Nome do arquivo/URL para exibir (null quando não tem anexo). */
   anexoNome: string | null
+  /** Crédito da fatura (estorno/desconto): compõe devoluções, não renda. */
+  creditoFatura: boolean
 }
 
-/** Um fonte (conta) com seus lançamentos do mês, somados. */
+/** Uma fonte (conta) com seus lançamentos do mês, somados. */
 export type GrupoFonte = {
   id: string
   nome: string
@@ -40,13 +42,19 @@ export type FonteAnual = {
 
 /** Totais do ano por mês, para a visão anual. */
 export type ResumoAnual = {
-  receitas: number
+  /** Receita de verdade (não inclui crédito de fatura). */
+  renda: number
+  /** Créditos da fatura: estornos e descontos. */
+  devolucoes: number
   despesas: number
+  /** renda − despesas + devoluções. */
   saldo: number
-  receitasMes: number[]
+  rendaMes: number[]
+  devolucoesMes: number[]
   despesasMes: number[]
   saldoMes: number[]
-  fontesReceitas: FonteAnual[]
+  fontesRenda: FonteAnual[]
+  fontesDevolucoes: FonteAnual[]
   fontesDespesas: FonteAnual[]
 }
 
@@ -59,10 +67,15 @@ export type EstadoGrid = {
   meses: string[]
   mes: string
   setMes: (m: string) => void
-  receitas: number
+  /** Receita de verdade do mês (sem crédito de fatura). */
+  renda: number
+  /** Créditos da fatura do mês (estornos/descontos). */
+  devolucoes: number
   despesas: number
+  /** renda − despesas + devoluções. */
   saldo: number
-  fontesReceitas: GrupoFonte[]
+  fontesRenda: GrupoFonte[]
+  fontesDevolucoes: GrupoFonte[]
   fontesDespesas: GrupoFonte[]
   tentarNovamente: () => void
   /** Anos com lançamentos (inclui o atual), do mais novo para o mais antigo. */

@@ -1,5 +1,10 @@
 /* Dashboard Financeiro: visão Mensal (cards + sanfonas por fonte) e visão Anual
-   (matriz tipo planilha, uma coluna por mês), com realtime, filtros e os quatro estados. */
+   (matriz tipo planilha, uma coluna por mês), com realtime, filtros e os quatro estados.
+
+   CORREÇÃO DE DINHEIRO (08/12/2026): os cards diziam "Total de Receitas" e
+   somavam estorno/desconto de fatura junto com salário. Agora são Renda,
+   Devoluções (crédito da fatura) e Despesas, com o Resultado
+   renda − despesas + devoluções. */
 import { useEffect, useState } from 'react'
 import { useToast } from '@/hooks/use-toast'
 import { useFinanceiroGrid } from '@/hooks/useFinanceiroGrid'
@@ -35,17 +40,19 @@ function Secao({
   titulo,
   grupos,
   tipo,
+  vazio = 'Nenhum lançamento neste mês.',
 }: {
   titulo: string
   grupos: GrupoFonte[]
   tipo: 'receita' | 'despesa'
+  vazio?: string
 }) {
   return (
     <section aria-label={titulo}>
       <h2 className="mb-2 text-sm font-semibold text-slate-700">{titulo}</h2>
       {grupos.length === 0 ? (
         <p className="rounded-lg border border-dashed border-slate-200 bg-white px-3 py-4 text-center text-sm text-slate-500">
-          Nenhum lançamento neste mês.
+          {vazio}
         </p>
       ) : (
         <div className="space-y-2">
@@ -83,10 +90,25 @@ export default function DashboardFinanceiro() {
   const carregandoAnual = grid.estadoAnual === 'carregando'
   const vazioAnual = grid.estadoAnual === 'vazio'
 
-  const receitas = anual ? grid.anual.receitas : grid.receitas
+  const renda = anual ? grid.anual.renda : grid.renda
+  const devolucoes = anual ? grid.anual.devolucoes : grid.devolucoes
   const despesas = anual ? grid.anual.despesas : grid.despesas
   const saldo = anual ? grid.anual.saldo : grid.saldo
   const sufixoSaldo = anual ? 'no ano' : 'no mês'
+
+  const cartoesResumo = (
+    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <Kpi titulo="Renda" valor={moeda(renda)} destaque="verde" />
+      <Kpi titulo="Devoluções e estornos" valor={moeda(devolucoes)} destaque="neutro" />
+      <Kpi titulo="Despesas" valor={moeda(despesas)} destaque="vermelho" />
+      <Kpi
+        titulo="Resultado"
+        valor={moeda(saldo)}
+        destaque={saldo >= 0 ? 'verde' : 'vermelho'}
+        sub={`${saldo >= 0 ? 'positivo' : 'negativo'} ${sufixoSaldo} · renda − despesas + devoluções`}
+      />
+    </div>
+  )
 
   return (
     <div className="space-y-4 p-4">
@@ -139,33 +161,24 @@ export default function DashboardFinanceiro() {
             <Inbox aria-hidden="true" className="size-10 text-slate-300" />
             <p className="text-base font-semibold text-slate-700">Nenhum lançamento encontrado</p>
             <p className="max-w-sm text-sm text-slate-500">
-              Não há receitas ou despesas em {grid.ano}. Registre um lançamento nas telas existentes
-              e ele aparece aqui automaticamente.
+              Não há renda, devoluções ou despesas em {grid.ano}. Registre um lançamento nas telas
+              existentes e ele aparece aqui automaticamente.
             </p>
           </Card>
         ) : (
           <>
             {/* Resumo do ano */}
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              {carregandoAnual ? (
-                <>
-                  <Skeleton className="h-[74px] rounded-lg" />
-                  <Skeleton className="h-[74px] rounded-lg" />
-                  <Skeleton className="h-[74px] rounded-lg" />
-                </>
-              ) : (
-                <div className="contents motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-500">
-                  <Kpi titulo="Total de Receitas" valor={moeda(receitas)} destaque="verde" />
-                  <Kpi titulo="Total de Despesas" valor={moeda(despesas)} destaque="vermelho" />
-                  <Kpi
-                    titulo="Saldo"
-                    valor={moeda(saldo)}
-                    destaque={saldo >= 0 ? 'verde' : 'vermelho'}
-                    sub={saldo >= 0 ? `positivo ${sufixoSaldo}` : `negativo ${sufixoSaldo}`}
-                  />
-                </div>
-              )}
-            </div>
+            {carregandoAnual ? (
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                {[0, 1, 2, 3].map((i) => (
+                  <Skeleton key={i} className="h-[74px] rounded-lg" />
+                ))}
+              </div>
+            ) : (
+              <div className="contents motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-500">
+                {cartoesResumo}
+              </div>
+            )}
 
             {/* Matriz anual */}
             {carregandoAnual ? (
@@ -180,33 +193,24 @@ export default function DashboardFinanceiro() {
           <Inbox aria-hidden="true" className="size-10 text-slate-300" />
           <p className="text-base font-semibold text-slate-700">Nenhum lançamento encontrado</p>
           <p className="max-w-sm text-sm text-slate-500">
-            Não há receitas ou despesas em {rotuloMes(grid.mes)}. Registre um lançamento nas telas
-            existentes e ele aparece aqui automaticamente.
+            Não há renda, devoluções ou despesas em {rotuloMes(grid.mes)}. Registre um lançamento
+            nas telas existentes e ele aparece aqui automaticamente.
           </p>
         </Card>
       ) : (
         <>
           {/* Resumo do mês */}
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            {carregando ? (
-              <>
-                <Skeleton className="h-[74px] rounded-lg" />
-                <Skeleton className="h-[74px] rounded-lg" />
-                <Skeleton className="h-[74px] rounded-lg" />
-              </>
-            ) : (
-              <div className="contents motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-500">
-                <Kpi titulo="Total de Receitas" valor={moeda(receitas)} destaque="verde" />
-                <Kpi titulo="Total de Despesas" valor={moeda(despesas)} destaque="vermelho" />
-                <Kpi
-                  titulo="Saldo"
-                  valor={moeda(saldo)}
-                  destaque={saldo >= 0 ? 'verde' : 'vermelho'}
-                  sub={saldo >= 0 ? `positivo ${sufixoSaldo}` : `negativo ${sufixoSaldo}`}
-                />
-              </div>
-            )}
-          </div>
+          {carregando ? (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              {[0, 1, 2, 3].map((i) => (
+                <Skeleton key={i} className="h-[74px] rounded-lg" />
+              ))}
+            </div>
+          ) : (
+            <div className="motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-500">
+              {cartoesResumo}
+            </div>
+          )}
 
           {/* Grid de sanfonas */}
           <div className="space-y-6">
@@ -214,10 +218,22 @@ export default function DashboardFinanceiro() {
               <>
                 <SanfonaSkeleton />
                 <SanfonaSkeleton />
+                <SanfonaSkeleton />
               </>
             ) : (
               <div className="motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-500 space-y-6">
-                <Secao titulo="Receitas por fonte" grupos={grid.fontesReceitas} tipo="receita" />
+                <Secao
+                  titulo="Renda por fonte"
+                  grupos={grid.fontesRenda}
+                  tipo="receita"
+                  vazio="Nenhuma renda neste mês."
+                />
+                <Secao
+                  titulo="Devoluções e estornos por fonte"
+                  grupos={grid.fontesDevolucoes}
+                  tipo="receita"
+                  vazio="Nenhum crédito de fatura neste mês."
+                />
                 <Secao titulo="Despesas por fonte" grupos={grid.fontesDespesas} tipo="despesa" />
               </div>
             )}

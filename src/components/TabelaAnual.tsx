@@ -1,5 +1,9 @@
 /* Visão anual do Dashboard Financeiro: matriz tipo planilha (uma coluna por mês,
-   uma linha por fonte), com sanfona por fonte, totais e saldo por mês. */
+   uma linha por fonte), com sanfona por fonte, totais e saldo por mês.
+
+   CORREÇÃO DE DINHEIRO (08/12/2026): a matriz somava estorno/desconto de fatura
+   como receita. Agora há três seções — Renda, Devoluções e estornos, Despesas —
+   e a linha de saldo é renda − despesas + devoluções. */
 import { useId, useState } from 'react'
 import type { FonteAnual, LancamentoGrid, ResumoAnual } from '@/types/financeiro'
 import { MESES_ABREV, moeda, rotuloData, rotuloMes } from '@/lib/format'
@@ -28,15 +32,29 @@ export function MatrizSkeleton() {
   )
 }
 
+/** Natureza de uma linha da matriz: renda, devolução (crédito de fatura) ou despesa. */
+type Natureza = 'renda' | 'devolucao' | 'despesa'
+
+const CLASSE_VALOR: Record<Natureza, string> = {
+  renda: 'text-emerald-700',
+  devolucao: 'text-teal-700',
+  despesa: 'text-rose-700',
+}
+
+const CLASSE_TOTAL: Record<Natureza, string> = {
+  renda: 'text-emerald-600',
+  devolucao: 'text-teal-600',
+  despesa: 'text-rose-600',
+}
+
 /** Tabela de lançamentos de uma fonte no ano (com a coluna Mês). */
 function DetalheFonte({
   lancamentos,
-  tipo,
+  natureza,
 }: {
   lancamentos: LancamentoGrid[]
-  tipo: 'receita' | 'despesa'
+  natureza: Natureza
 }) {
-  const positivo = tipo === 'receita'
   return (
     <div className="overflow-x-auto">
       <table className="w-full min-w-[760px] text-sm">
@@ -94,10 +112,7 @@ function DetalheFonte({
                 )}
               </td>
               <td
-                className={cn(
-                  'py-2 text-right font-semibold tabular-nums',
-                  positivo ? 'text-emerald-600' : 'text-rose-600',
-                )}
+                className={cn('py-2 text-right font-semibold tabular-nums', CLASSE_TOTAL[natureza])}
               >
                 {moeda(l.valor)}
               </td>
@@ -110,10 +125,9 @@ function DetalheFonte({
 }
 
 /** Uma fonte: linha da matriz com os 12 meses; expande em sanfona com os lançamentos. */
-function LinhaFonteAnual({ fonte, tipo }: { fonte: FonteAnual; tipo: 'receita' | 'despesa' }) {
+function LinhaFonteAnual({ fonte, natureza }: { fonte: FonteAnual; natureza: Natureza }) {
   const [aberto, setAberto] = useState(false)
   const id = useId()
-  const positivo = tipo === 'receita'
 
   return (
     <tbody className="border-t border-slate-100">
@@ -149,7 +163,7 @@ function LinhaFonteAnual({ fonte, tipo }: { fonte: FonteAnual; tipo: 'receita' |
             key={MESES_MAIUSCULO[i]}
             className={cn(
               'whitespace-nowrap px-2 py-2 text-right tabular-nums',
-              v === 0 ? 'text-slate-300' : positivo ? 'text-emerald-700' : 'text-rose-700',
+              v === 0 ? 'text-slate-300' : CLASSE_VALOR[natureza],
             )}
           >
             {v === 0 ? '—' : moeda(v)}
@@ -158,7 +172,7 @@ function LinhaFonteAnual({ fonte, tipo }: { fonte: FonteAnual; tipo: 'receita' |
         <td
           className={cn(
             'whitespace-nowrap px-2 py-2 text-right font-bold tabular-nums',
-            positivo ? 'text-emerald-600' : 'text-rose-600',
+            CLASSE_TOTAL[natureza],
           )}
         >
           {moeda(fonte.total)}
@@ -168,7 +182,7 @@ function LinhaFonteAnual({ fonte, tipo }: { fonte: FonteAnual; tipo: 'receita' |
         <tr id={id}>
           <td colSpan={COLUNAS} className="bg-slate-50/60 p-0">
             <div className="motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-200 px-3 py-2">
-              <DetalheFonte lancamentos={fonte.lancamentos} tipo={tipo} />
+              <DetalheFonte lancamentos={fonte.lancamentos} natureza={natureza} />
             </div>
           </td>
         </tr>
@@ -177,15 +191,15 @@ function LinhaFonteAnual({ fonte, tipo }: { fonte: FonteAnual; tipo: 'receita' |
   )
 }
 
-/** Seção da matriz (Receitas ou Despesas por fonte) com suas fontes. */
+/** Seção da matriz (Renda, Devoluções ou Despesas por fonte) com suas fontes. */
 function SecaoAnual({
   titulo,
   fontes,
-  tipo,
+  natureza,
 }: {
   titulo: string
   fontes: FonteAnual[]
-  tipo: 'receita' | 'despesa'
+  natureza: Natureza
 }) {
   return (
     <>
@@ -209,13 +223,15 @@ function SecaoAnual({
           </tr>
         </tbody>
       ) : (
-        fontes.map((f) => <LinhaFonteAnual key={`${tipo}-${f.id}`} fonte={f} tipo={tipo} />)
+        fontes.map((f) => (
+          <LinhaFonteAnual key={`${natureza}-${f.id}`} fonte={f} natureza={natureza} />
+        ))
       )}
     </>
   )
 }
 
-/** Linha de total (receber, pagar ou saldo) com um valor por mês. */
+/** Linha de total (renda, devoluções, despesas ou saldo) com um valor por mês. */
 function LinhaTotal({
   titulo,
   valores,
@@ -249,7 +265,8 @@ function LinhaTotal({
   )
 }
 
-const corReceita = () => 'text-emerald-700'
+const corRenda = () => 'text-emerald-700'
+const corDevolucao = () => 'text-teal-700'
 const corDespesa = () => 'text-rose-700'
 const corSaldo = (v: number) =>
   v > 0 ? 'text-emerald-700' : v < 0 ? 'text-rose-700' : 'text-slate-600'
@@ -259,7 +276,7 @@ export function TabelaAnual({ ano, anual }: { ano: string; anual: ResumoAnual })
     <div className="motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-500 overflow-x-auto rounded-lg border border-slate-200 bg-white">
       <table className="w-full min-w-[900px] border-collapse text-sm">
         <caption className="sr-only">
-          Receitas, despesas e saldo de {ano} por fonte e por mês
+          Renda, devoluções, despesas e resultado de {ano} por fonte e por mês
         </caption>
         <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
           <tr>
@@ -280,26 +297,38 @@ export function TabelaAnual({ ano, anual }: { ano: string; anual: ResumoAnual })
           </tr>
         </thead>
 
-        <SecaoAnual titulo="Receitas por fonte" fontes={anual.fontesReceitas} tipo="receita" />
-        <SecaoAnual titulo="Despesas por fonte" fontes={anual.fontesDespesas} tipo="despesa" />
+        <SecaoAnual titulo="Renda por fonte" fontes={anual.fontesRenda} natureza="renda" />
+        <SecaoAnual
+          titulo="Devoluções e estornos por fonte"
+          fontes={anual.fontesDevolucoes}
+          natureza="devolucao"
+        />
+        <SecaoAnual titulo="Despesas por fonte" fontes={anual.fontesDespesas} natureza="despesa" />
 
         <tbody className="border-t-2 border-slate-300">
           <LinhaTotal
-            titulo="Total a receber"
-            valores={anual.receitasMes}
-            total={anual.receitas}
-            cor={corReceita}
+            titulo="Total de renda"
+            valores={anual.rendaMes}
+            total={anual.renda}
+            cor={corRenda}
             destaque="bg-emerald-50"
           />
           <LinhaTotal
-            titulo="Total a pagar"
+            titulo="Total de devoluções"
+            valores={anual.devolucoesMes}
+            total={anual.devolucoes}
+            cor={corDevolucao}
+            destaque="bg-teal-50"
+          />
+          <LinhaTotal
+            titulo="Total de despesas"
             valores={anual.despesasMes}
             total={anual.despesas}
             cor={corDespesa}
             destaque="bg-rose-50"
           />
           <LinhaTotal
-            titulo="Saldo"
+            titulo="Resultado (renda − despesas + devoluções)"
             valores={anual.saldoMes}
             total={anual.saldo}
             cor={corSaldo}

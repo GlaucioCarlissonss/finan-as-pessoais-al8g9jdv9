@@ -73,8 +73,13 @@ type Props = {
   lancamentos?: Lancamento[]
   tipoInicial?: 'receita' | 'despesa'
   onSalvo?: () => void
+  /**
+   * Camada da pilha (ordem do dono, 08/12/2026): quando este modal abre POR CIMA
+   * de outra tela flutuante, precisa ficar acima dela. 0 = z-index padrão do
+   * Dialog (50). 40 = 90, acima da lista (51) e do detalhe (52).
+   */
+  nivel?: number
 }
-
 type Erros = Partial<Record<'descricao' | 'valor' | 'data' | 'destino' | 'parcela', string>>
 
 const numeroBr = (v: string) => Number(v.replace(/\./g, '').replace(',', '.'))
@@ -89,6 +94,7 @@ export function ModalLancamento({
   lancamentos,
   tipoInicial,
   onSalvo,
+  nivel = 0,
 }: Props) {
   const editando = Boolean(original)
   const [tipo, setTipo] = useState<'receita' | 'despesa'>('despesa')
@@ -366,7 +372,10 @@ export function ModalLancamento({
   return (
     <>
       <Dialog open={aberto && !perguntando} onOpenChange={onAberto}>
-        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-md">
+        <DialogContent
+          className="max-h-[90dvh] overflow-y-auto sm:max-w-md"
+          style={nivel > 0 ? { zIndex: 50 + nivel } : undefined}
+        >
           <DialogHeader>
             <DialogTitle>
               {editando

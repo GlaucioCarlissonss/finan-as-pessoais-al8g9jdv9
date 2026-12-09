@@ -46,10 +46,24 @@ export function competenciaDaParcela(
   return deslocarMes(competenciaFatura, parcelaNum - parcelaAtual)
 }
 
-/** "3 de 10" — texto do campo `parcela_texto`, calculado quando faltar. */
+/**
+ * "3 de 10" — texto do campo `parcela_texto`, calculado quando faltar.
+ *
+ * Quando o número passa do total ("parcela 18 de 1", medido na tela Início em
+ * 08/12/2026 num item cujo total veio zerado/errado da importação), dizer
+ * "18 de 1" é mentira: mostra-se só o número. O dado não muda — é rótulo.
+ */
 export function textoParcela(num?: number, total?: number): string {
-  if (!num || !total || total < 1) return ''
+  if (!num || num < 1) return ''
+  if (!total || total < 1 || num > total) return String(num)
   return `${num} de ${total}`
+}
+
+/** Rótulo completo, para onde a linha não tem coluna "Parcela": "parcela 3 de 10". */
+export function rotuloParcela(num?: number, total?: number): string {
+  if (!num || num < 1) return ''
+  if (!total || total < 1 || num > total) return `parcela ${num}`
+  return `parcela ${num} de ${total}`
 }
 
 /** Valor cheio da compra: o campo, ou parcela × quantidade. */

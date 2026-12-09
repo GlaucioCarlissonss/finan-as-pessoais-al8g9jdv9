@@ -1,10 +1,14 @@
-/* Relatórios: pizza de despesas/receitas por categoria, evolução mensal
-   (receitas vs despesas) e exportação CSV do período. */
+/* Relatórios: pizza de despesas/renda por categoria, evolução mensal
+   (renda vs despesas) e exportação CSV do período.
+
+   CORREÇÃO DE DINHEIRO (08/12/2026): o relatório somava estorno/desconto de
+   fatura como receita. Agora há três naturezas — Renda, Devoluções e Despesas —
+   e o resultado é renda − despesas + devoluções. */
 import { useMemo, useState } from 'react'
 import { useToast } from '@/hooks/use-toast'
-import { type DadosApp, resumoMes } from '@/hooks/useDados'
-import { type Categoria } from '@/lib/dados'
+import { type DadosApp } from '@/hooks/useDados'
 import { moeda, rotuloMes, rotuloMesCurto } from '@/lib/format'
+import { ehCreditoDeFatura, totaisDoPeriodo } from '@/lib/ajustes'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import {
@@ -55,8 +59,8 @@ export default function Relatorios({ dados, mes, onMes }: Props) {
   const inicio = escopo === 'mes' ? mes : `${ano}-01`
   const fim = escopo === 'mes' ? mes : `${ano}-12`
 
-  const { receitas, despesas, saldo } = useMemo(
-    () => resumoMes(lancamentos, inicio, fim),
+  const { renda, devolucoes, despesas, resultado } = useMemo(
+    () => totaisDoPeriodo(lancamentos, inicio, fim),
     [lancamentos, inicio, fim],
   )
 
@@ -64,10 +68,16 @@ export default function Relatorios({ dados, mes, onMes }: Props) {
     const noPeriodo = lancamentos.filter(
       (l) => l.data.slice(0, 7) >= inicio && l.data.slice(0, 7) <= fim,
     )
-    function agrupar(tipo: 'receita' | 'despesa') {
+    function agrupar(natureza: 'renda' | 'devolucao' | 'despesa') {
       const mapa = new Map<string, number>()
       for (const l of noPeriodo) {
-        if (l.tipo !== tipo) continue
+        const ehRenda = l.tipo === 'receita' && !ehCreditoDeFatura(l)
+        const ehDevolucao = ehCreditoDeFatura(l)
+        const pertence =
+          (natureza === 'renda' && ehRenda) ||
+          (natureza === 'devolucao' && ehDevolucao) ||
+          (natureza === 'despesa' && l.tipo === 'despesa')
+        if (!pertence) continue
         const id = l.categoria_id || 'sem'
         mapa.set(id, (mapa.get(id) || 0) + l.valor)
       }
@@ -82,30 +92,30 @@ export default function Relatorios({ dados, mes, onMes }: Props) {
         })
         .sort((a, b) => b.valor - a.valor)
     }
-    return { receita: agrupar('receita'), despesa: agrupar('despesa') }
+    return { renda: agrupar('renda'), devolucao: agrupar('devolucao'), despesa: agrupar('despesa') }
   }, [lancamentos, categorias, inicio, fim])
 
   const evolucao = useMemo(() => {
+    const somar = (ls: typeof lancamentos) => ({
+      renda: ls
+        .filter((l) => l.tipo === 'receita' && !ehCreditoDeFatura(l))
+        .reduce((s, l) => s + l.valor, 0),
+      devolucoes: ls.filter((l) => ehCreditoDeFatura(l)).reduce((s, l) => s + l.valor, 0),
+      despesas: ls.filter((l) => l.tipo === 'despesa').reduce((s, l) => s + l.valor, 0),
+    })
     if (escopo === 'mes') {
       const dias = new Date(Number(mes.slice(0, 4)), Number(mes.slice(5, 7)), 0).getDate()
       return Array.from({ length: dias }, (_, i) => {
         const dia = String(i + 1).padStart(2, '0')
         const data = `${mes}-${dia}`
-        const ls = lancamentos.filter((l) => l.data === data)
-        return {
-          rotulo: dia,
-          receitas: ls.filter((l) => l.tipo === 'receita').reduce((s, l) => s + l.valor, 0),
-          despesas: ls.filter((l) => l.tipo === 'despesa').reduce((s, l) => s + l.valor, 0),
-        }
+        return { rotulo: dia, ...somar(lancamentos.filter((l) => l.data === data)) }
       })
     }
     return Array.from({ length: 12 }, (_, i) => {
       const m = String(i + 1).padStart(2, '0')
-      const ls = lancamentos.filter((l) => l.data.slice(0, 7) === `${ano}-${m}`)
       return {
         rotulo: rotuloMesCurto(`${ano}-${m}`),
-        receitas: ls.filter((l) => l.tipo === 'receita').reduce((s, l) => s + l.valor, 0),
-        despesas: ls.filter((l) => l.tipo === 'despesa').reduce((s, l) => s + l.valor, 0),
+        ...somar(lancamentos.filter((l) => l.data.slice(0, 7) === `${ano}-${m}`)),
       }
     })
   }, [lancamentos, escopo, mes, ano])
@@ -114,14 +124,15 @@ export default function Relatorios({ dados, mes, onMes }: Props) {
     const linhas = lancamentos
       .filter((l) => l.data.slice(0, 7) >= inicio && l.data.slice(0, 7) <= fim)
       .sort((a, b) => a.data.localeCompare(b.data))
-    const cabecalho = 'data;tipo;descricao;categoria;valor;pago;conta;cartao;tags'
+    const cabecalho = 'data;natureza;descricao;categoria;valor;pago;conta;cartao;tags'
     const corpo = linhas.map((l) => {
       const cat = categorias.find((c) => c.id === l.categoria_id)
       const conta = dados.contas.find((c) => c.id === l.conta_id)
       const cartao = dados.cartoes.find((c) => c.id === l.cartao_id)
+      const natureza = ehCreditoDeFatura(l) ? 'devolucao' : l.tipo
       return [
         l.data,
-        l.tipo,
+        natureza,
         `"${l.descricao.replace(/"/g, '""')}"`,
         cat ? cat.nome : '',
         l.valor.toFixed(2).replace('.', ','),
@@ -192,11 +203,17 @@ export default function Relatorios({ dados, mes, onMes }: Props) {
         )}
       </div>
 
-      <div className="grid grid-cols-3 gap-2">
+      <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
         <Card>
           <CardContent className="p-3">
-            <p className="text-xs text-slate-500">Receitas</p>
-            <p className="text-base font-bold tabular-nums text-emerald-600">{moeda(receitas)}</p>
+            <p className="text-xs text-slate-500">Renda</p>
+            <p className="text-base font-bold tabular-nums text-emerald-600">{moeda(renda)}</p>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="p-3">
+            <p className="text-xs text-slate-500">Devoluções e estornos</p>
+            <p className="text-base font-bold tabular-nums text-teal-700">{moeda(devolucoes)}</p>
           </CardContent>
         </Card>
         <Card>
@@ -207,25 +224,30 @@ export default function Relatorios({ dados, mes, onMes }: Props) {
         </Card>
         <Card>
           <CardContent className="p-3">
-            <p className="text-xs text-slate-500">Saldo</p>
+            <p className="text-xs text-slate-500">Resultado</p>
             <p
-              className={`text-base font-bold tabular-nums ${saldo >= 0 ? 'text-slate-900' : 'text-rose-600'}`}
+              className={`text-base font-bold tabular-nums ${resultado >= 0 ? 'text-slate-900' : 'text-rose-600'}`}
             >
-              {moeda(saldo)}
+              {moeda(resultado)}
             </p>
+            <p className="text-[11px] text-slate-500">renda − despesas + devoluções</p>
           </CardContent>
         </Card>
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
         <GraficoPizza titulo="Despesas por categoria" dados={porCategoria.despesa} />
-        <GraficoPizza titulo="Receitas por categoria" dados={porCategoria.receita} />
+        <GraficoPizza titulo="Renda por categoria" dados={porCategoria.renda} />
       </div>
+
+      {porCategoria.devolucao.length > 0 && (
+        <GraficoPizza titulo="Devoluções e estornos por categoria" dados={porCategoria.devolucao} />
+      )}
 
       <Card>
         <CardHeader className="pb-0">
           <CardTitle className="text-base">
-            {escopo === 'mes' ? 'Evolução diária' : 'Evolução mensal'} — receitas vs despesas
+            {escopo === 'mes' ? 'Evolução diária' : 'Evolução mensal'} — renda vs despesas
           </CardTitle>
         </CardHeader>
         <CardContent className="h-72 pt-4">
@@ -242,7 +264,8 @@ export default function Relatorios({ dados, mes, onMes }: Props) {
                 contentStyle={{ borderRadius: 12, fontSize: 13 }}
               />
               <Legend wrapperStyle={{ fontSize: 13 }} />
-              <Bar dataKey="receitas" name="Receitas" fill="#10b981" radius={[4, 4, 0, 0]} />
+              <Bar dataKey="renda" name="Renda" fill="#10b981" radius={[4, 4, 0, 0]} />
+              <Bar dataKey="devolucoes" name="Devoluções" fill="#14b8a6" radius={[4, 4, 0, 0]} />
               <Bar dataKey="despesas" name="Despesas" fill="#ef4444" radius={[4, 4, 0, 0]} />
             </BarChart>
           </ResponsiveContainer>

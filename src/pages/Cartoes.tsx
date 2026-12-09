@@ -14,6 +14,7 @@ import {
 } from '@/lib/fatura'
 import { LinhaLancamento } from '@/components/pecas'
 import { ModalLancamento } from '@/components/ModalLancamento'
+import { DetalheLancamento } from '@/components/DetalheLancamento'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -135,6 +136,10 @@ export default function Cartoes({ dados, mes, onMes }: Props) {
   })
   const [erroCompletar, setErroCompletar] = useState<string | null>(null)
   const [salvandoCompletar, setSalvandoCompletar] = useState(false)
+  /* TELA FLUTUANTE (ordem do dono, 08/12/2026): clicar numa linha da fatura
+     abre o detalhe POR CIMA do cartão (nível 2); de lá, Editar abre o modal
+     (nível 3). Fechar volta um nível — nunca para a tela inicial. */
+  const [detalheLanc, setDetalheLanc] = useState<Lancamento | null>(null)
 
   function abrirNovo() {
     setEditando(null)
@@ -392,17 +397,22 @@ export default function Cartoes({ dados, mes, onMes }: Props) {
             ) : (
               <ul role="list" className="divide-y divide-slate-100">
                 {lancFatura.map((l) => (
-                  <LinhaLancamento
-                    key={l.id}
-                    l={l}
-                    categorias={categorias}
-                    contas={contas}
-                    cartoes={cartoes}
-                    onEditar={(x) => {
-                      setEditandoLanc(x)
-                      setModalLanc(true)
-                    }}
-                  />
+                  <li key={l.id}>
+                    <button
+                      type="button"
+                      onClick={() => setDetalheLanc(l)}
+                      aria-label={`Ver detalhes de ${l.descricao || 'lançamento'}`}
+                      aria-haspopup="dialog"
+                      className="w-full rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <LinhaLancamento
+                        l={l}
+                        categorias={categorias}
+                        contas={contas}
+                        cartoes={cartoes}
+                      />
+                    </button>
+                  </li>
                 ))}
               </ul>
             )}

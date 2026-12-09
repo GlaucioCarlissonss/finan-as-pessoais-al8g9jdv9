@@ -17,7 +17,7 @@
  */
 import { useEffect, useMemo } from 'react'
 import { moeda, rotuloData, rotuloMes } from '@/lib/format'
-import { diaDoConsumo, textoParcela } from '@/lib/competencia'
+import { diaDoConsumo, rotuloParcela } from '@/lib/competencia'
 import { mesFatura } from '@/lib/fatura'
 import { nomeCategoria, nomeDestino } from '@/components/pecas'
 import type { DadosApp } from '@/hooks/useDados'
@@ -27,7 +27,8 @@ import { cn } from '@/lib/utils'
 import { X } from 'lucide-react'
 
 export type Painel =
-  | { tipo: 'receitas' }
+  | { tipo: 'renda' }
+  | { tipo: 'devolucoes' }
   | { tipo: 'despesas' }
   | { tipo: 'cartao' }
   | { tipo: 'saldo' }
@@ -55,7 +56,8 @@ type Props = {
 }
 
 const TITULO: Record<Painel['tipo'], string> = {
-  receitas: 'Receitas do mês',
+  renda: 'Receitas (renda) do mês',
+  devolucoes: 'Devoluções e estornos do mês',
   despesas: 'Despesas do mês',
   cartao: 'Cartão de crédito (fatura aberta)',
   saldo: 'Lançamentos que formam o saldo',
@@ -157,7 +159,7 @@ export function PainelFlutuante({
             <ul role="list" className="divide-y divide-slate-100">
               {lista.map((l) => {
                 const cat = nomeCategoria(l, dados.categorias)
-                const parcela = textoParcela(l.parcela_num, l.parcela_total)
+                const parcela = rotuloParcela(l.parcela_num, l.parcela_total)
                 return (
                   <li key={l.id}>
                     <button
