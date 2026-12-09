@@ -30,6 +30,11 @@ import { moeda, rotuloData, rotuloMes } from '@/lib/format'
 import { diaDoConsumo, textoParcela, valorTotalCompra } from '@/lib/competencia'
 import { mesFatura } from '@/lib/fatura'
 import { FabNovo, Kpi, nomeCategoria, nomeDestino } from '@/components/pecas'
+/* Tabela de tela larga (pedido do dono, 09/12/2026): largura de coluna
+   decidida por <colgroup>, dinheiro e ações ancorados à direita, descrição
+   absorvendo a sobra. Sem isso a coluna "Conta ou cartão" alargava pelo texto
+   mais longo e empurrava Valor/Ações, sobrando branco à esquerda. */
+import { Colunas, TABELA_LARGA, CELULA_NUMERO } from '@/components/Tabela'
 import { resumoPeriodo, rotuloCriterio } from '@/lib/ajustes'
 import { ModalLancamento } from '@/components/ModalLancamento'
 import { DetalheLancamento } from '@/components/DetalheLancamento'
@@ -244,32 +249,34 @@ function BotaoColuna({
   ordem,
   onOrdenar,
   alinharDireita,
+  className,
 }: {
   coluna: Coluna
   rotulo: string
   ordem: Ordem
   onOrdenar: (c: Coluna) => void
   alinharDireita?: boolean
+  className?: string
 }) {
   const ativa = ordem.coluna === coluna
   const Icone = !ativa ? ChevronsUpDown : ordem.desc ? ArrowDown : ArrowUp
   return (
     <th
       scope="col"
-      className={cn('py-1.5 pr-3 font-medium', alinharDireita && 'text-right')}
+      className={cn('py-1.5 pr-3 font-medium', alinharDireita && 'text-right', className)}
       aria-sort={ativa ? (ordem.desc ? 'descending' : 'ascending') : 'none'}
     >
       <button
         type="button"
         onClick={() => onOrdenar(coluna)}
         className={cn(
-          'inline-flex items-center gap-1 rounded px-1 py-0.5 hover:text-[#1E2A4A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+          'inline-flex max-w-full items-center gap-1 rounded px-1 py-0.5 hover:text-[#1E2A4A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
           ativa && 'text-[#1E2A4A]',
           alinharDireita && 'flex-row-reverse',
         )}
         title={`Ordenar por ${rotulo}`}
       >
-        {rotulo}
+        <span className="truncate">{rotulo}</span>
         <Icone aria-hidden="true" className={cn('size-3', ativa ? 'opacity-100' : 'opacity-40')} />
       </button>
     </th>
@@ -280,28 +287,33 @@ function LinhaTabela({ l, dados, onEditar, onExcluir, onAbrir, podeEditar }: Lin
   const cat = nomeCategoria(l, dados.categorias)
   const parcela = textoParcela(l.parcela_num, l.parcela_total)
   const totalCompra = valorTotalCompra(l)
+  const destino = nomeDestino(l, dados.contas, dados.cartoes)
   return (
     <tr className="border-t border-slate-100 align-top">
-      <td className="whitespace-nowrap py-2.5 pr-3 tabular-nums text-slate-600">
+      <td className="hidden lg:table-cell whitespace-nowrap py-2.5 pr-3 tabular-nums text-slate-600">
         {rotuloData(diaDoConsumo(l))}
       </td>
-      <td className="min-w-[12rem] py-2.5 pr-3">
+      {/* Descrição absorve a sobra da largura: é a única coluna sem largura
+          declarada no <colgroup>. Corta com reticências e mostra o texto
+          inteiro no title — antes ela empurrava as colunas de dinheiro. */}
+      <td className="min-w-0 py-2.5 pr-3">
         <button
           type="button"
           onClick={() => onAbrir(l)}
           aria-label={`Ver detalhes de ${l.descricao || cat.nome}`}
           aria-haspopup="dialog"
-          className="break-words text-left text-sm font-medium text-slate-900 hover:text-emerald-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          title={l.descricao || cat.nome}
+          className="block w-full truncate text-left text-sm font-medium text-slate-900 hover:text-emerald-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           {l.descricao || cat.nome}
         </button>
         {!l.pago && (
-          <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700">
+          <span className="mr-1 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700">
             previsto
           </span>
         )}
         {l.tags && (
-          <span className="block truncate text-xs text-slate-400">
+          <span className="block truncate text-xs text-slate-400" title={l.tags}>
             {l.tags
               .split(',')
               .map((t) => '#' + t.trim())
@@ -309,19 +321,25 @@ function LinhaTabela({ l, dados, onEditar, onExcluir, onAbrir, podeEditar }: Lin
           </span>
         )}
       </td>
-      <td className="whitespace-nowrap py-2.5 pr-3 text-sm text-slate-600">
-        <span aria-hidden="true" className="mr-1">
-          {cat.icone}
+      <td className="hidden lg:table-cell py-2.5 pr-3 text-sm text-slate-600">
+        <span className="flex min-w-0 items-center gap-1" title={cat.nome}>
+          <span aria-hidden="true" className="shrink-0">
+            {cat.icone}
+          </span>
+          <span className="min-w-0 truncate">{cat.nome}</span>
         </span>
-        {cat.nome}
       </td>
-      <td className="whitespace-nowrap py-2.5 pr-3 text-sm text-slate-600">
-        {nomeDestino(l, dados.contas, dados.cartoes)}
+      <td className="min-w-0 py-2.5 pr-3 text-sm text-slate-600">
+        <span className="block truncate" title={destino}>
+          {destino}
+        </span>
         {l.cartao_id && (
-          <span className="block text-xs text-slate-400">fatura {rotuloMes(mesFatura(l))}</span>
+          <span className="block truncate text-xs text-slate-400">
+            fatura {rotuloMes(mesFatura(l))}
+          </span>
         )}
       </td>
-      <td className="whitespace-nowrap py-2.5 pr-3 text-sm tabular-nums text-slate-600">
+      <td className="hidden lg:table-cell whitespace-nowrap py-2.5 pr-3 text-sm tabular-nums text-slate-600">
         {parcela ? (
           parcela
         ) : (
@@ -330,7 +348,7 @@ function LinhaTabela({ l, dados, onEditar, onExcluir, onAbrir, podeEditar }: Lin
           </span>
         )}
       </td>
-      <td className="whitespace-nowrap py-2.5 pr-3 text-right text-sm tabular-nums text-slate-600">
+      <td className={`${CELULA_NUMERO} hidden xl:table-cell py-2.5 pr-3 text-sm text-slate-600`}>
         {totalCompra > 0 ? (
           moeda(totalCompra)
         ) : (
@@ -341,13 +359,13 @@ function LinhaTabela({ l, dados, onEditar, onExcluir, onAbrir, podeEditar }: Lin
       </td>
       <td
         className={cn(
-          'whitespace-nowrap py-2.5 pr-1 text-right text-sm font-semibold tabular-nums',
+          `${CELULA_NUMERO} py-2.5 pr-1 text-sm font-semibold`,
           l.tipo === 'receita' ? 'text-emerald-600' : 'text-rose-600',
         )}
       >
         {l.tipo === 'receita' ? '+' : '−'} {moeda(l.valor)}
       </td>
-      <td className="whitespace-nowrap py-1.5 pl-1">
+      <td className="whitespace-nowrap py-1.5 pl-1 text-right">
         <CelulaAcoes
           l={l}
           cat={cat}
@@ -417,7 +435,21 @@ function Tabela({
       </ul>
 
       <div className="hidden md:block">
-        <table className="w-full border-collapse text-left">
+        {/* Larguras DECIDIDAS (table-layout: fixed). A descrição é a única sem
+            largura: absorve a sobra. Dinheiro e ações sempre à direita. */}
+        <table className={TABELA_LARGA}>
+          <Colunas
+            larguras={[
+              { width: '9%', oculta: 'hidden lg:table-column' },
+              undefined,
+              { width: '13%', oculta: 'hidden lg:table-column' },
+              { width: '15%' },
+              { width: '8%', oculta: 'hidden lg:table-column' },
+              { width: '11%', oculta: 'hidden xl:table-column' },
+              '12%',
+              '8%',
+            ]}
+          />
           <thead>
             <tr className="text-xs font-medium text-slate-500">
               <BotaoColuna
@@ -425,6 +457,7 @@ function Tabela({
                 rotulo="Data do consumo"
                 ordem={ordem}
                 onOrdenar={ordenar}
+                className="hidden lg:table-cell"
               />
               <BotaoColuna
                 coluna="descricao"
@@ -437,6 +470,7 @@ function Tabela({
                 rotulo="Categoria"
                 ordem={ordem}
                 onOrdenar={ordenar}
+                className="hidden lg:table-cell"
               />
               <BotaoColuna
                 coluna="destino"
@@ -444,13 +478,20 @@ function Tabela({
                 ordem={ordem}
                 onOrdenar={ordenar}
               />
-              <BotaoColuna coluna="parcela" rotulo="Parcela" ordem={ordem} onOrdenar={ordenar} />
+              <BotaoColuna
+                coluna="parcela"
+                rotulo="Parcela"
+                ordem={ordem}
+                onOrdenar={ordenar}
+                className="hidden lg:table-cell"
+              />
               <BotaoColuna
                 coluna="total"
                 rotulo="Valor total"
                 ordem={ordem}
                 onOrdenar={ordenar}
                 alinharDireita
+                className="hidden xl:table-cell"
               />
               <BotaoColuna
                 coluna="valor"

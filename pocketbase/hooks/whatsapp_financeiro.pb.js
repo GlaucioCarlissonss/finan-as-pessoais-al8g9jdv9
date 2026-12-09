@@ -803,7 +803,40 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
     )
   }
   var ehOk = /^(ok|okay|sim|confirmo|autorizo|pode|isso|correto|beleza)$/i.test(txtLimpo)
-  var ehCancelar = /^(cancela|cancelar|nao|não|esquece|deixa)$/i.test(txtLimpo)
+  // CANCELAMENTO (defeito medido em 09/12/2026: "Cancele" virava NOME DE
+  // CATEGORIA e o rascunho ficava preso). A régua antiga era
+  //   /^(cancela|cancelar|nao|não|esquece|deixa)$/i
+  // e falhava em 8 de 12 formas naturais — "Cancele" (o imperativo, que é como
+  // o dono escreve), "cancelar!", "cancele!", "cancelar tudo", "cancela isso",
+  // "cancelo", "cancelamos".
+  // Régua nova: normaliza (minúsculas, sem acento, sem pontuação) e aceita a
+  // família do verbo — cancela/cancele/cancelo/cancelamos/cancelem/cancelar/
+  // cancelando/cancelou/cancelado — seguida de um alvo opcional ("tudo",
+  // "isso", "o pedido", "o rascunho"...). "cancelamento de assinatura" fica
+  // de fora de propósito: ainda pode ser nome de categoria.
+  var ehFamiliaCancelar = function (t) {
+    return /^(cancele|cancela|cancelo|cancelamos|cancelem|cancelar|cancelando|cancelou|cancelado)\b/.test(
+      normalizar(t),
+    )
+  }
+  var ehCancelar = function (t) {
+    var n = normalizar(t)
+    if (n === '') return false
+    var alvo =
+      '(tudo|todos|todas|isso|isto|esse|essa|este|esta|ele|ela|o|a|os|as|meu|minha|meus|minhas|' +
+      'pedido|rascunho|registro|lancamento|proposta|fatura|compra|inteiro|inteira|agora|ja|por|favor)'
+    var re = new RegExp(
+      '^(cancele|cancela|cancelo|cancelamos|cancelem|cancelar|cancelando|cancelou|cancelado)(\\s+' +
+        alvo +
+        ')*$',
+    )
+    if (re.test(n)) return true
+    // Sobra de texto ("cancela o pedido inteiro mesmo") ainda é cancelamento:
+    // começa com o verbo, não tem número e é curto. Nome de categoria não
+    // começa com verbo.
+    if (ehFamiliaCancelar(t) && !/\d/.test(n) && n.split(' ').length <= 6) return true
+    return /^(nao|deixa|deixa pra la|deixa para la|esquece|esquece isso)$/.test(n)
+  }
 
   var pendente = null
   try {
@@ -1048,12 +1081,22 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
   }
 
   // ---- CANCELAR -----------------------------------------------------------
-  if (pendente && ehCancelar) {
+  // Testado ANTES da categoria e do gatilho: com rascunho aberto, qualquer
+  // forma de cancelar descarta e responde em UMA linha. Era a ordem que faltava
+  // — "Cancele" caía no ramo da categoria, o bot respondia "não achei a
+  // categoria Cancele" e o rascunho ficava preso (defeito de 09/12/2026).
+  if (pendente && ehCancelar(txtLimpo)) {
+    var drCanc = lerRascunho(pendente)
+    var eraProposta = !!(drCanc && drCanc.k)
     try {
       $app.delete(pendente)
     } catch (_) {}
-    if (numeroReal) responder(instancia, tele, '🗑️ Rascunho cancelado. Nada foi registrado.')
-    return e.json(200, { ok: true, cancelado: true })
+    var txtCanc = eraProposta
+      ? '🗑️ Cancelei a proposta. Nada foi registrado.'
+      : '🗑️ Cancelei o rascunho. Nada foi registrado.'
+    if (numeroReal) responder(instancia, tele, txtCanc)
+    registrar(uid, instancia, tele, txtLimpo, idMsg, 'cancelado', 'cancelado pelo whatsapp')
+    return e.json(200, { ok: true, cancelado: true, resposta: txtCanc })
   }
 
   // ---- AUTORIZOU: grava o rascunho -----------------------------------------
@@ -1378,6 +1421,22 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
   // Saudação com rascunho aberto não recebe resposta.
   if (pendente && ehConversa(txtLimpo)) {
     return e.json(200, { ok: true, ignorado: 'conversa_com_rascunho_aberto' })
+  }
+
+  // ---- CANCELOU SEM TER RASCUNHO ------------------------------------------
+  // Antes isto virava "não achei a categoria Cancele" ou silêncio. Resposta
+  // honesta em uma linha. "não" sozinho fica de fora: pode ser resposta a
+  // outra coisa e não merece um "não há nada pendente" na cara.
+  if (!pendente && ehCancelar(txtLimpo) && normalizar(txtLimpo) !== 'nao') {
+    var txtSemNada = '🗑️ Não há nada pendente para cancelar.'
+    if (numeroReal) responder(instancia, tele, txtSemNada)
+    registrar(uid, instancia, tele, txtLimpo, idMsg, 'cancelado', 'cancelar sem rascunho')
+    return e.json(200, {
+      ok: true,
+      cancelado: false,
+      sem_rascunho: true,
+      resposta: txtSemNada,
+    })
   }
 
   // ---- RESPONDEU A PERGUNTA DA CATEGORIA -----------------------------------

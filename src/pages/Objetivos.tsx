@@ -1,12 +1,24 @@
 /* Objetivos (metas financeiras): valor alvo, prazo, valor guardado,
-   depósito e barra de progresso até a meta. */
-import { useState } from 'react'
+   depósito e barra de progresso até a meta.
+ *
+ * PILHA DE PAINÉIS (ordem do dono, 09/12/2026): o card de cada objetivo é
+ * clicável e abre a FICHA na pilha única (CamadaDetalhe): emoji, nome, valor
+ * alvo, quanto já foi guardado, quanto falta, prazo, percentual e os movimentos
+ * registrados. De dentro da ficha, "Depositar" abre o mesmo diálogo de depósito
+ * de antes e "Movimentos" abre a lista dos lançamentos marcados com a tag
+ * `objetivo`. Cada lançamento dessa lista abre o detalhe e a edição na pilha
+ * (PilhaLancamentos). Fechar volta um nível por vez, com a lista de objetivos
+ * intacta atrás.
+ */
+import { useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 import { type DadosApp } from '@/hooks/useDados'
 import { criar, atualizar, remover, type Lancamento, type Objetivo } from '@/lib/dados'
 import { moeda } from '@/lib/format'
 import { FabNovo, LinhaLancamento } from '@/components/pecas'
 import { ModalLancamento } from '@/components/ModalLancamento'
+import { CamadaDetalhe, type Campo } from '@/components/CamadaDetalhe'
+import { PilhaLancamentos } from '@/components/PilhaLancamentos'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -30,7 +42,7 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Progress } from '@/components/ui/progress'
-import { Loader2, Pencil, Plus, Target, Trash2 } from 'lucide-react'
+import { ChevronRight, Loader2, Pencil, Plus, Target, Trash2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 type Props = { dados: DadosApp }
@@ -52,6 +64,14 @@ export default function Objetivos({ dados }: Props) {
   const [salvandoDeposito, setSalvandoDeposito] = useState(false)
   const [modalLanc, setModalLanc] = useState(false)
   const [editandoLanc, setEditandoLanc] = useState<Lancamento | null>(null)
+  /* Pilha: ficha do objetivo (nível 1) e a lista dos movimentos (nível 2). */
+  const [ficha, setFicha] = useState<Objetivo | null>(null)
+  const [verMovimentos, setVerMovimentos] = useState(false)
+
+  const movimentos = useMemo(
+    () => lancamentos.filter((l) => l.tags.includes('objetivo')),
+    [lancamentos],
+  )
 
   function abrirNovo() {
     setEditando(null)
@@ -70,6 +90,12 @@ export default function Objetivos({ dados }: Props) {
     })
     setErros({})
     setAberto(true)
+  }
+
+  function abrirDeposito(o: Objetivo) {
+    setDeposito(o)
+    setValorDeposito('')
+    setErroDeposito('')
   }
 
   function validar() {
@@ -110,6 +136,7 @@ export default function Objetivos({ dados }: Props) {
     try {
       await remover('objetivos', excluir.id)
       setExcluir(null)
+      setFicha(null)
       await recarregar()
     } catch {
       setExcluir(null)
@@ -137,6 +164,69 @@ export default function Objetivos({ dados }: Props) {
       setSalvandoDeposito(false)
     }
   }
+
+  /* A ficha acompanha a versão nova do objetivo depois de um depósito. */
+  const fichaAtual = ficha ? objetivos.find((o) => o.id === ficha.id) || ficha : null
+
+  const camposDaFicha = useMemo<Campo[]>(() => {
+    const o = fichaAtual
+    if (!o) return []
+    const pct = o.valor_alvo > 0 ? (o.valor_guardado / o.valor_alvo) * 100 : 0
+    const falta = Math.max(o.valor_alvo - o.valor_guardado, 0)
+    const concluido = o.valor_guardado >= o.valor_alvo
+    return [
+      {
+        rotulo: 'Valor alvo',
+        valor: <span className="font-semibold tabular-nums">{moeda(o.valor_alvo)}</span>,
+      },
+      {
+        rotulo: 'Já guardado',
+        valor: (
+          <span className="font-semibold tabular-nums text-emerald-700">
+            {moeda(o.valor_guardado)}
+          </span>
+        ),
+      },
+      {
+        rotulo: concluido ? 'Meta conquistada' : 'Ainda falta',
+        valor: concluido ? (
+          <span className="font-semibold text-emerald-700">Meta atingida 🎉</span>
+        ) : (
+          <span className="font-semibold tabular-nums text-slate-800">{moeda(falta)}</span>
+        ),
+      },
+      { rotulo: 'Progresso', valor: `${Math.round(Math.min(pct, 100))}%` },
+      {
+        rotulo: 'Prazo',
+        valor: o.prazo ? formatarData(o.prazo.slice(0, 10)) : 'sem prazo definido',
+      },
+      {
+        rotulo: 'Depositar',
+        valor: 'Guardar mais um valor neste objetivo',
+        onClick: () => abrirDeposito(o),
+        rotuloAbrir: `Depositar em ${o.nome}`,
+      },
+      {
+        rotulo: 'Movimentos registrados',
+        valor: `${movimentos.length} lançamento(s) com a tag objetivo`,
+        onClick: movimentos.length > 0 ? () => setVerMovimentos(true) : undefined,
+        rotuloAbrir: 'Ver os movimentos registrados',
+      },
+      {
+        rotulo: 'Editar',
+        valor: 'Nome, valor alvo, prazo e ícone',
+        onClick: () => abrirEdicao(o),
+        rotuloAbrir: `Editar ${o.nome}`,
+      },
+      {
+        rotulo: 'Excluir',
+        valor: 'Remove o objetivo (o valor guardado não volta sozinho)',
+        onClick: () => setExcluir(o),
+        rotuloAbrir: `Excluir ${o.nome}`,
+      },
+    ]
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fichaAtual, movimentos])
 
   return (
     <div className="space-y-4 p-4">
@@ -169,25 +259,36 @@ export default function Objetivos({ dados }: Props) {
             return (
               <Card key={o.id}>
                 <CardContent className="pt-4">
-                  <div className="flex items-start justify-between">
-                    <div className="flex items-center gap-3">
+                  <div className="flex items-start justify-between gap-2">
+                    {/* O card (emoji, nome e números) abre a ficha na pilha. */}
+                    <button
+                      type="button"
+                      onClick={() => setFicha(o)}
+                      aria-label={`Ver detalhes de ${o.nome}`}
+                      aria-haspopup="dialog"
+                      className="flex min-w-0 flex-1 items-center gap-3 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
                       <span
                         aria-hidden="true"
-                        className="flex size-11 items-center justify-center rounded-full bg-emerald-50 text-xl"
+                        className="flex size-11 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-xl"
                       >
                         {o.emoji}
                       </span>
-                      <div>
-                        <p className="text-sm font-semibold text-slate-900">{o.nome}</p>
-                        <p className="text-xs text-slate-500">
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-semibold text-slate-900">{o.nome}</p>
+                        <p className="truncate text-xs text-slate-500">
                           {concluido
                             ? 'Meta conquistada! 🎉'
                             : `Falta ${moeda(falta)} de ${moeda(o.valor_alvo)}`}
-                          {o.prazo && !concluido && ` · até ${formatarData(o.prazo)}`}
+                          {o.prazo && !concluido && ` · até ${formatarData(o.prazo.slice(0, 10))}`}
                         </p>
                       </div>
-                    </div>
-                    <div className="flex gap-0.5">
+                      <ChevronRight
+                        aria-hidden="true"
+                        className="size-4 shrink-0 text-slate-300"
+                      />
+                    </button>
+                    <div className="flex shrink-0 gap-0.5">
                       <Button
                         variant="ghost"
                         size="icon"
@@ -208,27 +309,31 @@ export default function Objetivos({ dados }: Props) {
                       </Button>
                     </div>
                   </div>
-                  <Progress
-                    aria-label={`Progresso de ${o.nome}: ${Math.round(pct)}%`}
-                    value={pct}
-                    className="mt-3 h-2.5 [&>div]:bg-emerald-500"
-                  />
-                  <div className="mt-1 flex items-center justify-between text-xs">
-                    <span className="font-medium text-emerald-700">
-                      {moeda(o.valor_guardado)} guardado
+                  <button
+                    type="button"
+                    onClick={() => setFicha(o)}
+                    aria-label={`Ver o progresso de ${o.nome}`}
+                    aria-haspopup="dialog"
+                    className="block w-full rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <Progress
+                      aria-label={`Progresso de ${o.nome}: ${Math.round(pct)}%`}
+                      value={pct}
+                      className="mt-3 h-2.5 [&>div]:bg-emerald-500"
+                    />
+                    <span className="mt-1 flex items-center justify-between text-xs">
+                      <span className="font-medium text-emerald-700">
+                        {moeda(o.valor_guardado)} guardado
+                      </span>
+                      <span className="text-slate-400">{Math.round(pct)}%</span>
                     </span>
-                    <span className="text-slate-400">{Math.round(pct)}%</span>
-                  </div>
+                  </button>
                   {!concluido && (
                     <Button
                       size="sm"
                       variant="outline"
                       className="mt-3 w-full border-emerald-200 text-emerald-700 hover:bg-emerald-50"
-                      onClick={() => {
-                        setDeposito(o)
-                        setValorDeposito('')
-                        setErroDeposito('')
-                      }}
+                      onClick={() => abrirDeposito(o)}
                     >
                       <Plus aria-hidden="true" className="size-4" /> Depositar
                     </Button>
@@ -245,32 +350,92 @@ export default function Objetivos({ dados }: Props) {
         <h2 id="dep-titulo" className="text-sm font-semibold text-slate-700">
           Movimentos de objetivos
         </h2>
-        {lancamentos.filter((l) => l.tags.includes('objetivo')).length === 0 ? (
+        {movimentos.length === 0 ? (
           <p className="text-sm text-slate-500">Deposite para registrar movimentos aqui.</p>
         ) : (
           <ul
             role="list"
             className="divide-y divide-slate-100 rounded-xl border border-slate-100 bg-white"
           >
-            {lancamentos
-              .filter((l) => l.tags.includes('objetivo'))
-              .slice(0, 10)
-              .map((l) => (
-                <LinhaLancamento
-                  key={l.id}
-                  l={l}
-                  categorias={categorias}
-                  contas={contas}
-                  cartoes={cartoes}
-                  onEditar={(x) => {
-                    setEditandoLanc(x)
+            {movimentos.slice(0, 10).map((l) => (
+              <li key={l.id}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditandoLanc(l)
                     setModalLanc(true)
                   }}
-                />
-              ))}
+                  aria-label={`Abrir o lançamento ${l.descricao || ''}`}
+                  className="w-full rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <LinhaLancamento
+                    l={l}
+                    categorias={categorias}
+                    contas={contas}
+                    cartoes={cartoes}
+                  />
+                </button>
+              </li>
+            ))}
           </ul>
         )}
       </section>
+
+      {/* Nível 1: a ficha do objetivo. */}
+      <CamadaDetalhe
+        aberta={Boolean(fichaAtual)}
+        titulo={fichaAtual?.nome || ''}
+        subtitulo="Objetivo"
+        destaque={
+          fichaAtual && (
+            <div className="flex items-center gap-3">
+              <span
+                aria-hidden="true"
+                className="flex size-12 items-center justify-center rounded-full bg-emerald-50 text-2xl"
+              >
+                {fichaAtual.emoji}
+              </span>
+              <div className="min-w-0">
+                <p className="break-words text-base font-semibold text-slate-900">
+                  {fichaAtual.nome}
+                </p>
+                <p className="text-xs text-slate-500">
+                  {moeda(fichaAtual.valor_guardado)} de {moeda(fichaAtual.valor_alvo)}
+                </p>
+                <Progress
+                  aria-label={`Progresso de ${fichaAtual.nome}`}
+                  value={
+                    fichaAtual.valor_alvo > 0
+                      ? Math.min((fichaAtual.valor_guardado / fichaAtual.valor_alvo) * 100, 100)
+                      : 0
+                  }
+                  className="mt-1 h-2 [&>div]:bg-emerald-500"
+                />
+              </div>
+            </div>
+          )
+        }
+        campos={camposDaFicha}
+        nota="O valor guardado é atualizado pelo botão Depósito. Os movimentos listados são os lançamentos que você marcou com a tag objetivo."
+        onFechar={() => setFicha(null)}
+      />
+
+      {/* Nível 2: os movimentos registrados com a tag objetivo. */}
+      <PilhaLancamentos
+        aberta={verMovimentos}
+        profundidadeBase={2}
+        titulo="Movimentos de objetivos"
+        subtitulo={`${movimentos.length} lançamento(s) com a tag objetivo`}
+        lista={movimentos}
+        total={movimentos.reduce((s, l) => s + l.valor, 0)}
+        modo="sem"
+        categorias={categorias}
+        contas={contas}
+        cartoes={cartoes}
+        lancamentos={lancamentos}
+        onSalvo={recarregar}
+        onFechar={() => setVerMovimentos(false)}
+      />
 
       <FabNovo
         onClick={() => {
@@ -285,6 +450,7 @@ export default function Objetivos({ dados }: Props) {
         contas={contas}
         cartoes={cartoes}
         original={editandoLanc}
+        lancamentos={lancamentos}
         onSalvo={recarregar}
       />
 
