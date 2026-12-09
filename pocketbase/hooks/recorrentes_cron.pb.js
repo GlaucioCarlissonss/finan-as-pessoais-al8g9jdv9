@@ -1,11 +1,12 @@
 ﻿/**
  * Cron diário de lançamentos recorrentes (03:17 UTC).
  *
- * ESTE ARQUIVO ANTES SE CHAMAVA recorrentes_cron.js — SEM o sufixo `.pb.js`, e
- * por isso o PocketBase NUNCA o carregou: o job `gerar-recorrentes` não existia
- * no processo (medido em 09/12/2026 pela rota /backend/v1/recorrencias?acao=ambiente:
- * cron_gerar_recorrentes = false). A causa do "recorrência não gera nada" era
- * esta, além de proxima_geracao vazia.
+ * O arquivo antes se chamava recorrentes_cron.js (sem `.pb.js`) e abria com
+ * `load('...')`. O log de crons mostra que o job RODAVA (07, 08 e 09/12, em 1–13 ms)
+ * e saía sem gerar nada: as recorrências do dono estavam com proxima_geracao
+ * VAZIA, e o filtro `proxima_geracao <= hoje` nunca casa com campo vazio. A
+ * regra agora vive dentro do handler, sem load/require (nenhum dos dois carrega
+ * arquivo do projeto neste runtime — medido em 09/12/2026).
  *
  * GERAÇÃO: para cada modelo ativo com proxima_geracao <= hoje, cria os
  * lançamentos devidos em lancamentos_user dentro da JANELA DE MESES do modelo
