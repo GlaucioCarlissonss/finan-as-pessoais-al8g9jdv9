@@ -33,12 +33,12 @@ migrate(
         name: 'compartilhamentos',
         type: 'base',
         listRule:
-          "@request.auth.id != '' && (dono_id = @request.auth.id || convidado_id = @request.auth.id || (status = 'pendente' && email:lower = @request.auth.email:lower))",
+          "@request.auth.id != '' && (dono_id = @request.auth.id || convidado_id = @request.auth.id || (status = 'pendente' && email.toLowerCase() = @request.auth.email.toLowerCase()))",
         viewRule:
-          "@request.auth.id != '' && (dono_id = @request.auth.id || convidado_id = @request.auth.id || (status = 'pendente' && email:lower = @request.auth.email:lower))",
+          "@request.auth.id != '' && (dono_id = @request.auth.id || convidado_id = @request.auth.id || (status = 'pendente' && email.toLowerCase() = @request.auth.email.toLowerCase()))",
         // Só o dono cria convite em nome do próprio dado, e nunca para si mesmo.
         createRule:
-          "@request.auth.id != '' && dono_id = @request.auth.id && email != @request.auth.email:lower && email != @request.auth.email && convidado_id:isset = false",
+          "@request.auth.id != '' && dono_id = @request.auth.id && email != @request.auth.email.toLowerCase() && email != @request.auth.email && convidado_id:isset = false",
         // Só o dono muda papel e escopo. O convidado (aceitar/recusar) vai por
         // rota própria, nunca editando o registro.
         updateRule: "@request.auth.id != '' && dono_id = @request.auth.id",
