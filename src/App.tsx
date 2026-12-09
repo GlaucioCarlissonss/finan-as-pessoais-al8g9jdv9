@@ -20,6 +20,7 @@ import Configuracoes from '@/pages/Configuracoes'
 import CentralAjuda from '@/pages/CentralAjuda'
 import Recorrentes from '@/pages/Recorrentes'
 import WhatsAppConexao from '@/pages/WhatsAppConexao'
+import Compartilhar from '@/pages/Compartilhar'
 import NotFound from '@/pages/NotFound'
 import { ModalLancamento } from '@/components/ModalLancamento'
 import { SpinnerCentral } from '@/components/SpinnerCentral'
@@ -31,12 +32,13 @@ type PropsTela = {
   onMes: (m: string) => void
   onNovo: () => void
   onEditar: (l: Lancamento) => void
+  /* Falso para carteira compartilhada em que a pessoa só lê (visualizador).
+     Não é a regra — a regra é a da coleção; isto só esconde o botão. */
+  podeEditar: boolean
 }
 
 function AppInterno() {
   const { usuario, carregandoSessao } = useAuth()
-  // O id do usuário entra na chave: é o que faz os dados serem buscados
-  // quando a sessão fica pronta (antes o hook rodava uma vez, sem login).
   const dados = useDados(usuario?.id)
   const [mes, setMes] = useState(mesAtual())
   const [modalAberto, setModalAberto] = useState(false)
@@ -61,6 +63,7 @@ function AppInterno() {
     onMes: setMes,
     onNovo: abrirNovo,
     onEditar: abrirEdicao,
+    podeEditar: true,
   }
 
   return (
@@ -89,6 +92,7 @@ function AppInterno() {
             element={<Relatorios dados={dados} mes={mes} onMes={setMes} />}
           />
           <Route path="/dashboard-financeiro" element={<DashboardFinanceiro />} />
+          <Route path="/compartilhar" element={<Compartilhar />} />
           <Route path="/configuracoes" element={<Configuracoes />} />
           <Route path="/ajuda" element={<CentralAjuda />} />
           <Route path="/whatsapp" element={<WhatsAppConexao />} />

@@ -28,7 +28,14 @@ migrate(
     const cartoesId = app.findCollectionByNameOrId('cartoes_fatura').id
 
     // ---------- 1. coleção de compartilhamentos ----------
-    if (!app.findCollectionByNameOrId('compartilhamentos')) {
+    // findCollectionByNameOrId LANÇA quando não existe: por isso o try/catch.
+    let existe = true
+    try {
+      app.findCollectionByNameOrId('compartilhamentos')
+    } catch (_) {
+      existe = false
+    }
+    if (!existe) {
       const col = new Collection({
         name: 'compartilhamentos',
         type: 'base',
