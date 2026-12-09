@@ -38,7 +38,7 @@ migrate(
           "@request.auth.id != '' && (dono_id = @request.auth.id || convidado_id = @request.auth.id || (status = 'pendente' && email.toLowerCase() = @request.auth.email.toLowerCase()))",
         // Só o dono cria convite em nome do próprio dado, e nunca para si mesmo.
         createRule:
-          "@request.auth.id != '' && dono_id = @request.auth.id && email != @request.auth.email.toLowerCase() && email != @request.auth.email && convidado_id:isset = false",
+          "@request.auth.id != '' && dono_id = @request.auth.id && email != @request.auth.email.toLowerCase() && email != @request.auth.email && convidado_id = ''",
         // Só o dono muda papel e escopo. O convidado (aceitar/recusar) vai por
         // rota própria, nunca editando o registro.
         updateRule: "@request.auth.id != '' && dono_id = @request.auth.id",
@@ -172,9 +172,9 @@ migrate(
       ' && @collection.compartilhamentos.status = "ativo" && ' +
       podeEscrever +
       ' && (@collection.compartilhamentos.todas_contas = true' +
-      ' || (@request.body.conta_id:isset = true && @collection.compartilhamentos.contas ?= @request.body.conta_id))' +
+      ' || (@request.body.conta_id != "" && @collection.compartilhamentos.contas ?= @request.body.conta_id))' +
       ' && (@collection.compartilhamentos.todos_cartoes = true' +
-      ' || (@request.body.cartao_id:isset = true && @collection.compartilhamentos.cartoes ?= @request.body.cartao_id))' +
+      ' || (@request.body.cartao_id != "" && @collection.compartilhamentos.cartoes ?= @request.body.cartao_id))' +
       ' && (@collection.compartilhamentos.periodo_de = "" || @request.body.data >= @collection.compartilhamentos.periodo_de)' +
       ' && (@collection.compartilhamentos.periodo_ate = "" || @request.body.data <= @collection.compartilhamentos.periodo_ate)' +
       '))'
