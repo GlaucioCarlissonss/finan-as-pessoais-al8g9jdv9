@@ -1,15 +1,24 @@
 /* Visão anual do Dashboard Financeiro: matriz tipo planilha (uma coluna por mês,
-   uma linha por fonte), com sanfona por fonte, totais e saldo por mês.
+   uma linha por fonte), com sanfona por fonte, totais e resultado por mês.
 
    CORREÇÃO DE DINHEIRO (08/12/2026): a matriz somava estorno/desconto de fatura
    como receita. Agora há três seções — Renda, Devoluções e estornos, Despesas —
-   e a linha de saldo é renda − despesas + devoluções. */
+   e a linha de resultado é renda − despesas (devolução fica fora, 09/12/2026).
+
+   PILHA DE PAINÉIS (ordem do dono, 09/12/2026): "todo número, seja clicável e
+   abra a tela flutuante com o detalhamento". Nesta matriz isso vale para:
+     · CADA CÉLULA de mês de CADA fonte e de CADA linha de total;
+     · a célula de TOTAL (do ano) de cada fonte e de cada total;
+     · cada lançamento da sanfona.
+   A célula não navega: ela pede à página que abra o detalhamento por cima, e a
+   matriz continua montada atrás com o ano e a rolagem no lugar.
+ */
 import { useId, useState } from 'react'
 import type { FonteAnual, LancamentoGrid, ResumoAnual } from '@/types/financeiro'
 import { MESES_ABREV, moeda, rotuloData, rotuloMes } from '@/lib/format'
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
-import { ChevronDown, Paperclip } from 'lucide-react'
+import { ChevronDown, ChevronRight, Paperclip } from 'lucide-react'
 
 /** Colunas da matriz: fonte + 12 meses + total. */
 const COLUNAS = 14
@@ -33,7 +42,18 @@ export function MatrizSkeleton() {
 }
 
 /** Natureza de uma linha da matriz: renda, devolução (crédito de fatura) ou despesa. */
-type Natureza = 'renda' | 'devolucao' | 'despesa'
+export type Natureza = 'renda' | 'devolucao' | 'despesa'
+
+/** O que a página precisa saber para abrir o detalhamento de uma célula. */
+export type CelulaAnual = {
+  natureza: Natureza | 'saldo'
+  /** 0..11 = mês; null = a coluna TOTAL (o ano inteiro). */
+  indiceMes: number | null
+  /** `cartao:x` / `conta:y` quando a célula é de uma fonte. */
+  fonteId?: string
+  /** Nome da fonte, para o título do painel. */
+  fonteNome?: string
+}
 
 const CLASSE_VALOR: Record<Natureza, string> = {
   renda: 'text-emerald-700',
@@ -51,9 +71,11 @@ const CLASSE_TOTAL: Record<Natureza, string> = {
 function DetalheFonte({
   lancamentos,
   natureza,
+  onAbrirLancamento,
 }: {
   lancamentos: LancamentoGrid[]
   natureza: Natureza
+  onAbrirLancamento?: (id: string) => void
 }) {
   return (
     <div className="overflow-x-auto">
@@ -85,31 +107,33 @@ function DetalheFonte({
         </thead>
         <tbody className="divide-y divide-slate-100">
           {lancamentos.map((l) => (
-            <tr key={l.id}>
-              <td className="py-2 pr-2 text-slate-800">{l.descricao || '—'}</td>
-              <td className="py-2 pr-2 text-slate-600">{l.categoria}</td>
-              <td className="py-2 pr-2 text-slate-600">{l.destino}</td>
-              <td className="whitespace-nowrap py-2 pr-2 text-slate-600">{rotuloData(l.data)}</td>
-              <td className="whitespace-nowrap py-2 pr-2 text-slate-600">
-                {rotuloMes(l.data.slice(0, 7))}
-              </td>
-              <td className="py-2 pr-2">
-                {l.anexo && l.anexoNome ? (
-                  <a
-                    href={l.anexo}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    aria-label={`Abrir anexo de ${l.descricao || 'lançamento'}`}
-                    className="inline-flex max-w-[12rem] items-center gap-1 rounded font-medium text-blue-600 underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    <Paperclip aria-hidden="true" className="size-3.5 shrink-0" />
-                    <span className="truncate">{l.anexoNome}</span>
-                  </a>
-                ) : (
-                  <span aria-label="Sem anexo" className="text-slate-300">
-                    —
+            <tr key={l.id} className="hover:bg-white/70">
+              <td className="p-0" colSpan={6}>
+                <button
+                  type="button"
+                  onClick={() => onAbrirLancamento?.(l.id)}
+                  aria-label={`Ver os detalhes de ${l.descricao || 'lançamento'}`}
+                  aria-haspopup="dialog"
+                  className="grid w-full grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1fr)_auto_auto_minmax(0,1fr)] items-center gap-2 rounded px-0 py-2 text-left text-sm hover:bg-slate-100/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <span className="min-w-0 break-words text-slate-800">{l.descricao || '—'}</span>
+                  <span className="min-w-0 truncate text-slate-600">{l.categoria}</span>
+                  <span className="min-w-0 truncate text-slate-600">{l.destino}</span>
+                  <span className="whitespace-nowrap text-slate-600">{rotuloData(l.data)}</span>
+                  <span className="whitespace-nowrap text-slate-600">
+                    {rotuloMes(l.data.slice(0, 7))}
                   </span>
-                )}
+                  <span className="min-w-0 truncate">
+                    {l.anexo && l.anexoNome ? (
+                      <span className="inline-flex items-center gap-1 text-blue-600">
+                        <Paperclip aria-hidden="true" className="size-3.5 shrink-0" />
+                        <span className="truncate">{l.anexoNome}</span>
+                      </span>
+                    ) : (
+                      <span className="text-slate-300">—</span>
+                    )}
+                  </span>
+                </button>
               </td>
               <td
                 className={cn('py-2 text-right font-semibold tabular-nums', CLASSE_TOTAL[natureza])}
@@ -125,7 +149,17 @@ function DetalheFonte({
 }
 
 /** Uma fonte: linha da matriz com os 12 meses; expande em sanfona com os lançamentos. */
-function LinhaFonteAnual({ fonte, natureza }: { fonte: FonteAnual; natureza: Natureza }) {
+function LinhaFonteAnual({
+  fonte,
+  natureza,
+  onCelula,
+  onAbrirLancamento,
+}: {
+  fonte: FonteAnual
+  natureza: Natureza
+  onCelula?: (c: CelulaAnual) => void
+  onAbrirLancamento?: (id: string) => void
+}) {
   const [aberto, setAberto] = useState(false)
   const id = useId()
 
@@ -159,30 +193,54 @@ function LinhaFonteAnual({ fonte, natureza }: { fonte: FonteAnual; natureza: Nat
           </button>
         </th>
         {fonte.meses.map((v, i) => (
-          <td
-            key={MESES_MAIUSCULO[i]}
-            className={cn(
-              'whitespace-nowrap px-2 py-2 text-right tabular-nums',
-              v === 0 ? 'text-slate-300' : CLASSE_VALOR[natureza],
-            )}
-          >
-            {v === 0 ? '—' : moeda(v)}
+          <td key={MESES_MAIUSCULO[i]} className="p-0 text-right">
+            <button
+              type="button"
+              onClick={() =>
+                onCelula?.({
+                  natureza,
+                  indiceMes: i,
+                  fonteId: fonte.id,
+                  fonteNome: fonte.nome,
+                })
+              }
+              aria-label={`Ver ${moeda(v)} de ${fonte.nome} em ${MESES_MAIUSCULO[i]}`}
+              aria-haspopup="dialog"
+              className={cn(
+                'min-h-[36px] w-full whitespace-nowrap px-2 py-2 text-right tabular-nums hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+                v === 0 ? 'text-slate-300' : CLASSE_VALOR[natureza],
+              )}
+            >
+              {v === 0 ? '—' : moeda(v)}
+            </button>
           </td>
         ))}
-        <td
-          className={cn(
-            'whitespace-nowrap px-2 py-2 text-right font-bold tabular-nums',
-            CLASSE_TOTAL[natureza],
-          )}
-        >
-          {moeda(fonte.total)}
+        <td className="p-0 text-right">
+          <button
+            type="button"
+            onClick={() =>
+              onCelula?.({ natureza, indiceMes: null, fonteId: fonte.id, fonteNome: fonte.nome })
+            }
+            aria-label={`Ver o total de ${fonte.nome} no ano (${moeda(fonte.total)})`}
+            aria-haspopup="dialog"
+            className={cn(
+              'min-h-[36px] w-full whitespace-nowrap px-2 py-2 text-right font-bold tabular-nums hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+              CLASSE_TOTAL[natureza],
+            )}
+          >
+            {moeda(fonte.total)}
+          </button>
         </td>
       </tr>
       {aberto && (
         <tr id={id}>
           <td colSpan={COLUNAS} className="bg-slate-50/60 p-0">
             <div className="motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-200 px-3 py-2">
-              <DetalheFonte lancamentos={fonte.lancamentos} natureza={natureza} />
+              <DetalheFonte
+                lancamentos={fonte.lancamentos}
+                natureza={natureza}
+                onAbrirLancamento={onAbrirLancamento}
+              />
             </div>
           </td>
         </tr>
@@ -196,10 +254,14 @@ function SecaoAnual({
   titulo,
   fontes,
   natureza,
+  onCelula,
+  onAbrirLancamento,
 }: {
   titulo: string
   fontes: FonteAnual[]
   natureza: Natureza
+  onCelula?: (c: CelulaAnual) => void
+  onAbrirLancamento?: (id: string) => void
 }) {
   return (
     <>
@@ -224,26 +286,36 @@ function SecaoAnual({
         </tbody>
       ) : (
         fontes.map((f) => (
-          <LinhaFonteAnual key={`${natureza}-${f.id}`} fonte={f} natureza={natureza} />
+          <LinhaFonteAnual
+            key={`${natureza}-${f.id}`}
+            fonte={f}
+            natureza={natureza}
+            onCelula={onCelula}
+            onAbrirLancamento={onAbrirLancamento}
+          />
         ))
       )}
     </>
   )
 }
 
-/** Linha de total (renda, devoluções, despesas ou saldo) com um valor por mês. */
+/** Linha de total (renda, devoluções, despesas ou resultado) com um valor por mês. */
 function LinhaTotal({
   titulo,
   valores,
   total,
   cor,
   destaque,
+  natureza,
+  onCelula,
 }: {
   titulo: string
   valores: number[]
   total: number
   cor: (v: number) => string
   destaque?: string
+  natureza: Natureza | 'saldo'
+  onCelula?: (c: CelulaAnual) => void
 }) {
   return (
     <tr className={cn('border-t border-slate-200 font-bold', destaque)}>
@@ -251,15 +323,34 @@ function LinhaTotal({
         {titulo}
       </th>
       {valores.map((v, i) => (
-        <td
-          key={MESES_MAIUSCULO[i]}
-          className={cn('whitespace-nowrap px-2 py-2 text-right tabular-nums', cor(v))}
-        >
-          {moeda(v)}
+        <td key={MESES_MAIUSCULO[i]} className="p-0 text-right">
+          <button
+            type="button"
+            onClick={() => onCelula?.({ natureza, indiceMes: i })}
+            aria-label={`Ver ${moeda(v)} de ${titulo} em ${MESES_MAIUSCULO[i]}`}
+            aria-haspopup="dialog"
+            className={cn(
+              'min-h-[36px] w-full whitespace-nowrap px-2 py-2 text-right tabular-nums hover:bg-white/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+              cor(v),
+            )}
+          >
+            {moeda(v)}
+          </button>
         </td>
       ))}
-      <td className={cn('whitespace-nowrap px-2 py-2 text-right tabular-nums', cor(total))}>
-        {moeda(total)}
+      <td className="p-0 text-right">
+        <button
+          type="button"
+          onClick={() => onCelula?.({ natureza, indiceMes: null })}
+          aria-label={`Ver o total de ${titulo} no ano (${moeda(total)})`}
+          aria-haspopup="dialog"
+          className={cn(
+            'min-h-[36px] w-full whitespace-nowrap px-2 py-2 text-right font-bold tabular-nums hover:bg-white/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+            cor(total),
+          )}
+        >
+          {moeda(total)}
+        </button>
       </td>
     </tr>
   )
@@ -271,12 +362,23 @@ const corDespesa = () => 'text-rose-700'
 const corSaldo = (v: number) =>
   v > 0 ? 'text-emerald-700' : v < 0 ? 'text-rose-700' : 'text-slate-600'
 
-export function TabelaAnual({ ano, anual }: { ano: string; anual: ResumoAnual }) {
+export function TabelaAnual({
+  ano,
+  anual,
+  onCelula,
+  onAbrirLancamento,
+}: {
+  ano: string
+  anual: ResumoAnual
+  onCelula?: (c: CelulaAnual) => void
+  onAbrirLancamento?: (id: string) => void
+}) {
   return (
     <div className="motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-500 overflow-x-auto rounded-lg border border-slate-200 bg-white">
       <table className="w-full min-w-[900px] border-collapse text-sm">
         <caption className="sr-only">
-          Renda, devoluções, despesas e resultado de {ano} por fonte e por mês
+          Renda, devoluções, despesas e resultado de {ano} por fonte e por mês. Cada célula abre o
+          detalhamento do mês.
         </caption>
         <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
           <tr>
@@ -284,7 +386,7 @@ export function TabelaAnual({ ano, anual }: { ano: string; anual: ResumoAnual })
               scope="col"
               className="sticky left-0 z-[2] bg-slate-50 px-3 py-2 text-left font-semibold"
             >
-              Fonte
+              Fonte <ChevronRight aria-hidden="true" className="inline size-3 text-slate-300" />
             </th>
             {MESES_MAIUSCULO.map((m) => (
               <th key={m} scope="col" className="px-2 py-2 text-right font-semibold">
@@ -297,13 +399,27 @@ export function TabelaAnual({ ano, anual }: { ano: string; anual: ResumoAnual })
           </tr>
         </thead>
 
-        <SecaoAnual titulo="Renda por fonte" fontes={anual.fontesRenda} natureza="renda" />
+        <SecaoAnual
+          titulo="Renda por fonte"
+          fontes={anual.fontesRenda}
+          natureza="renda"
+          onCelula={onCelula}
+          onAbrirLancamento={onAbrirLancamento}
+        />
         <SecaoAnual
           titulo="Devoluções e estornos por fonte"
           fontes={anual.fontesDevolucoes}
           natureza="devolucao"
+          onCelula={onCelula}
+          onAbrirLancamento={onAbrirLancamento}
         />
-        <SecaoAnual titulo="Despesas por fonte" fontes={anual.fontesDespesas} natureza="despesa" />
+        <SecaoAnual
+          titulo="Despesas por fonte"
+          fontes={anual.fontesDespesas}
+          natureza="despesa"
+          onCelula={onCelula}
+          onAbrirLancamento={onAbrirLancamento}
+        />
 
         <tbody className="border-t-2 border-slate-300">
           <LinhaTotal
@@ -312,6 +428,8 @@ export function TabelaAnual({ ano, anual }: { ano: string; anual: ResumoAnual })
             total={anual.renda}
             cor={corRenda}
             destaque="bg-emerald-50"
+            natureza="renda"
+            onCelula={onCelula}
           />
           <LinhaTotal
             titulo="Total de devoluções"
@@ -319,6 +437,8 @@ export function TabelaAnual({ ano, anual }: { ano: string; anual: ResumoAnual })
             total={anual.devolucoes}
             cor={corDevolucao}
             destaque="bg-teal-50"
+            natureza="devolucao"
+            onCelula={onCelula}
           />
           <LinhaTotal
             titulo="Total de despesas"
@@ -326,6 +446,8 @@ export function TabelaAnual({ ano, anual }: { ano: string; anual: ResumoAnual })
             total={anual.despesas}
             cor={corDespesa}
             destaque="bg-rose-50"
+            natureza="despesa"
+            onCelula={onCelula}
           />
           <LinhaTotal
             titulo="Resultado (renda − despesas)"
@@ -333,6 +455,8 @@ export function TabelaAnual({ ano, anual }: { ano: string; anual: ResumoAnual })
             total={anual.saldo}
             cor={corSaldo}
             destaque="bg-slate-100"
+            natureza="saldo"
+            onCelula={onCelula}
           />
         </tbody>
       </table>

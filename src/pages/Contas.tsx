@@ -1,10 +1,21 @@
-/* Contas: carteiras manuais (o usuário digita o saldo inicial) com CRUD. */
-import { useState } from 'react'
+/* Contas: carteiras manuais (o usuário digita o saldo inicial) com CRUD.
+ *
+ * PILHA DE PAINÉIS (ordem do dono, 09/12/2026, repetida): "todo número ...
+ * seja clicável e abra a tela flutuante com o detalhamento". Nesta tela isso
+ * vale para os dois números que existem:
+ *   · o SALDO TOTAL (card verde) — nível 1 mostra a composição por conta;
+ *   · o SALDO de cada conta — nível 1 mostra como ele se forma (saldo inicial +
+ *     entradas pagas − saídas pagas), e cada parcela abre a lista no nível 2,
+ *     o lançamento no 3 e a edição no 4.
+ * Fechar volta um nível por vez, com a lista de contas intacta atrás.
+ * O motor é o mesmo de Início, Lançamentos, Relatórios e Dashboard Financeiro.
+ */
+import { useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 import { type DadosApp, saldoConta } from '@/hooks/useDados'
 import { criar, atualizar, remover, type Conta, type Lancamento } from '@/lib/dados'
 import { moeda } from '@/lib/format'
-import { PilhaLancamentos } from '@/components/PilhaLancamentos'
+import { PilhaInfo, type ItemInfo } from '@/components/PilhaInfo'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -33,6 +44,13 @@ type Props = { dados: DadosApp }
 
 const VAZIA = { nome: '', saldo_inicial: '', cor: '#0ea5e9' }
 
+/** Lançamentos pagos de uma conta (os únicos que mexem no saldo). */
+function pagosDaConta(contaId: string, lancamentos: Lancamento[]): Lancamento[] {
+  return lancamentos
+    .filter((l) => l.conta_id === contaId && l.pago)
+    .sort((a, b) => a.data.localeCompare(b.data))
+}
+
 export default function Contas({ dados }: Props) {
   const { contas, lancamentos, recarregar } = dados
   const [aberto, setAberto] = useState(false)
@@ -41,9 +59,10 @@ export default function Contas({ dados }: Props) {
   const [erros, setErros] = useState<{ nome?: string; saldo_inicial?: string }>({})
   const [salvando, setSalvando] = useState(false)
   const [excluir, setExcluir] = useState<Conta | null>(null)
-  /* TELA FLUTUANTE EMPILHADA (pedido repetido do dono): clicar no saldo de uma
-     conta abre a lista dos lançamentos que formam aquele número. */
+  /* Tela flutuante empilhada: conta cujo saldo está aberto; e o painel do
+     saldo total (lista de todas as contas). */
   const [verSaldo, setVerSaldo] = useState<Conta | null>(null)
+  const [verTotal, setVerTotal] = useState(false)
 
   function abrirNova() {
     setEditando(null)
@@ -103,6 +122,78 @@ export default function Contas({ dados }: Props) {
 
   const total = contas.reduce((s, c) => s + saldoConta(c, lancamentos), 0)
 
+  /* Composição de cada conta: saldo inicial, entradas pagas e saídas pagas,
+     cada uma com a lista que a forma. É o nível 1 do saldo da conta. */
+  const itensDaConta = useMemo<ItemInfo[]>(() => {
+    if (!verSaldo) return []
+    const pagos = pagosDaConta(verSaldo.id, lancamentos)
+    const entradas = pagos.filter((l) => l.tipo === 'receita')
+    const saidas = pagos.filter((l) => l.tipo === 'despesa')
+    const soma = (ls: Lancamento[]) => ls.reduce((s, l) => s + l.valor, 0)
+    const saldo = saldoConta(verSaldo, lancamentos)
+    return [
+      {
+        rotulo: 'Saldo inicial',
+        valor: moeda(verSaldo.saldo_inicial || 0),
+        nota: 'informado por você no cadastro da conta',
+      },
+      {
+        rotulo: 'Entradas pagas',
+        valor: moeda(soma(entradas)),
+        cor: 'receita',
+        total: soma(entradas),
+        lista: entradas,
+        modo: 'sem',
+        nota: `${entradas.length} lançamento(s) recebido(s) nesta conta`,
+      },
+      {
+        rotulo: 'Saídas pagas',
+        valor: `− ${moeda(soma(saidas))}`,
+        cor: 'despesa',
+        total: -soma(saidas),
+        lista: saidas,
+        modo: 'com',
+        nota: `${saidas.length} lançamento(s) pago(s) nesta conta`,
+      },
+      {
+        rotulo: 'Saldo atual',
+        valor: moeda(saldo),
+        cor: saldo >= 0 ? 'receita' : 'despesa',
+        nota: 'saldo inicial + entradas pagas − saídas pagas',
+      },
+    ]
+  }, [verSaldo, lancamentos])
+
+  /* Composição do total: uma linha por conta, clicável para o detalhe dela. */
+  const itensDoTotal = useMemo<ItemInfo[]>(() => {
+    const linhas = contas
+      .map((c) => ({ conta: c, saldo: saldoConta(c, lancamentos) }))
+      .sort((a, b) => b.saldo - a.saldo)
+    return [
+      ...linhas.map(({ conta, saldo }) => ({
+        rotulo: conta.nome,
+        valor: moeda(saldo),
+        cor: saldo >= 0 ? ('receita' as const) : ('despesa' as const),
+        nota: `saldo inicial ${moeda(conta.saldo_inicial || 0)} · ${
+          pagosDaConta(conta.id, lancamentos).length
+        } lançamento(s) pago(s)`,
+        /* Clicar na conta dentro do total abre a lista de lançamentos dela
+           (nível 2), mantendo a composição atrás. */
+        lista: pagosDaConta(conta.id, lancamentos),
+        total: saldo,
+        modo: 'com' as const,
+        ajuste: conta.saldo_inicial || 0,
+        rotuloAbrir: `Ver os lançamentos que formam o saldo de ${conta.nome}`,
+      })),
+      {
+        rotulo: 'Saldo total em contas',
+        valor: moeda(total),
+        cor: total >= 0 ? ('receita' as const) : ('despesa' as const),
+        nota: `${contas.length} conta(s) · só lançamentos pagos`,
+      },
+    ]
+  }, [contas, lancamentos, total])
+
   return (
     <div className="space-y-4 p-4">
       <div className="flex items-center justify-between gap-2">
@@ -117,7 +208,7 @@ export default function Contas({ dados }: Props) {
         somado às receitas e subtraído das despesas efetivadas lançadas na conta.
       </p>
 
-      <KpiTotal valor={total} />
+      <KpiTotal valor={total} onAbrir={() => setVerTotal(true)} />
 
       {contas.length === 0 ? (
         <Card>
@@ -135,6 +226,7 @@ export default function Contas({ dados }: Props) {
         <div className="grid gap-3 sm:grid-cols-2">
           {contas.map((c) => {
             const saldo = saldoConta(c, lancamentos)
+            const pagos = pagosDaConta(c.id, lancamentos)
             return (
               <Card key={c.id}>
                 <CardHeader className="flex-row items-start justify-between pb-1">
@@ -169,14 +261,14 @@ export default function Contas({ dados }: Props) {
                 </CardHeader>
                 <CardContent>
                   {/* O SALDO É CLICÁVEL (pedido repetido do dono: todo número abre
-                      tela flutuante empilhada). Abre os lançamentos pagos que
-                      formam o número, com o saldo inicial como linha de ajuste. */}
+                      tela flutuante empilhada). Abre a composição do saldo e, de
+                      lá, a lista de cada parcela. */}
                   <button
                     type="button"
                     onClick={() => setVerSaldo(c)}
-                    aria-label={`Ver os lançamentos que formam o saldo de ${c.nome}`}
+                    aria-label={`Ver como se forma o saldo de ${c.nome}`}
                     aria-haspopup="dialog"
-                    className="rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="w-full rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <p className="text-xs text-slate-500">Saldo atual</p>
                     <p
@@ -185,7 +277,8 @@ export default function Contas({ dados }: Props) {
                       {moeda(saldo)}
                     </p>
                     <p className="mt-1 text-xs text-slate-400">
-                      Saldo inicial: {moeda(c.saldo_inicial)} · ver lançamentos
+                      Saldo inicial: {moeda(c.saldo_inicial)} · {pagos.length} lançamento(s) pago(s)
+                      · ver detalhamento
                     </p>
                   </button>
                 </CardContent>
@@ -195,33 +288,35 @@ export default function Contas({ dados }: Props) {
         </div>
       )}
 
-      {/* Tela flutuante empilhada do saldo da conta (pedido repetido do dono):
-          a lista dos lançamentos pagos que formam o número, com o saldo inicial
-          como ajuste — o rodapé fecha exatamente com o card. */}
-      <PilhaLancamentos
+      {/* Pilha do SALDO DE UMA CONTA: composição (1) → lista (2) → detalhe (3)
+          → edição (4). */}
+      <PilhaInfo
         aberta={verSaldo !== null}
         titulo={verSaldo ? `Saldo de ${verSaldo.nome}` : 'Saldo da conta'}
-        subtitulo={
-          verSaldo
-            ? `${lancamentos.filter((l) => l.conta_id === verSaldo.id && l.pago).length} lançamento(s) pago(s) + saldo inicial`
-            : undefined
-        }
-        lista={
-          verSaldo
-            ? lancamentos
-                .filter((l: Lancamento) => l.conta_id === verSaldo.id && l.pago)
-                .sort((a: Lancamento, b: Lancamento) => a.data.localeCompare(b.data))
-            : []
-        }
-        total={verSaldo ? saldoConta(verSaldo, lancamentos) : 0}
-        modo="com"
-        ajuste={verSaldo ? verSaldo.saldo_inicial || 0 : 0}
+        subtitulo={verSaldo ? 'só lançamentos pagos nesta conta' : undefined}
+        itens={itensDaConta}
+        rodape="Saldo inicial + entradas pagas − saídas pagas. Toque numa linha com lançamentos para abrir a lista."
         categorias={dados.categorias}
         contas={contas}
         cartoes={dados.cartoes}
         lancamentos={lancamentos}
-        onSalvo={dados.recarregar}
+        onSalvo={recarregar}
         onFechar={() => setVerSaldo(null)}
+      />
+
+      {/* Pilha do SALDO TOTAL: composição por conta (1) → lista de uma conta (2). */}
+      <PilhaInfo
+        aberta={verTotal}
+        titulo="Saldo total em contas"
+        subtitulo={`${contas.length} conta(s) · só lançamentos pagos`}
+        itens={itensDoTotal}
+        rodape="Cada conta abre a lista dos lançamentos pagos que formam o saldo dela, com o saldo inicial como ajuste."
+        categorias={dados.categorias}
+        contas={contas}
+        cartoes={dados.cartoes}
+        lancamentos={lancamentos}
+        onSalvo={recarregar}
+        onFechar={() => setVerTotal(false)}
       />
 
       <Dialog open={aberto} onOpenChange={setAberto}>
@@ -304,11 +399,17 @@ export default function Contas({ dados }: Props) {
   )
 }
 
-function KpiTotal({ valor }: { valor: number }) {
+function KpiTotal({ valor, onAbrir }: { valor: number; onAbrir: () => void }) {
   return (
-    <div className="rounded-xl bg-emerald-500 p-4 text-white">
-      <p className="text-xs font-medium opacity-80">Saldo total em contas</p>
+    <button
+      type="button"
+      onClick={onAbrir}
+      aria-label="Ver como o saldo total em contas se forma, conta por conta"
+      aria-haspopup="dialog"
+      className="w-full rounded-xl bg-emerald-500 p-4 text-left text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+    >
+      <p className="text-xs font-medium opacity-80">Saldo total em contas · ver detalhamento</p>
       <p className="text-2xl font-bold tabular-nums">{moeda(valor)}</p>
-    </div>
+    </button>
   )
 }

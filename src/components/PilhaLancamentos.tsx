@@ -57,6 +57,13 @@ export type PilhaProps = {
    * lançamentos", onde clicar numa linha é pedir o detalhe dela).
    */
   abrirDetalhe?: boolean
+  /**
+   * Profundidade da lista dentro da pilha. 1 quando ela é a primeira camada
+   * (Início, Lançamentos, Relatórios); 2 quando ela abre por cima de um painel
+   * de composição (PilhaInfo). O detalhe e a edição sobem a partir daqui, então
+   * a ordem das camadas nunca se cruza.
+   */
+  profundidadeBase?: number
   onSalvo?: () => void
   onFechar: () => void
 }
@@ -78,6 +85,7 @@ export function PilhaLancamentos({
   lancamentos,
   podeEditar = true,
   abrirDetalhe = false,
+  profundidadeBase = 1,
   onSalvo,
   onFechar,
 }: PilhaProps) {
@@ -138,7 +146,7 @@ export function PilhaLancamentos({
   return (
     <>
       <Camada
-        profundidade={1}
+        profundidade={profundidadeBase}
         titulo={titulo}
         subtitulo={contexto}
         onFechar={onFechar}
@@ -227,7 +235,7 @@ export function PilhaLancamentos({
         categorias={categorias}
         contas={contas}
         cartoes={cartoes}
-        profundidade={2}
+        profundidade={profundidadeBase + 1}
         podeEditar={podeEditar}
         onFechar={() => (abrirDetalhe && lista.length === 1 ? onFechar() : setDetalhe(null))}
         onEditar={(l) => setEditando(l)}
@@ -250,7 +258,7 @@ export function PilhaLancamentos({
             setEditando(null)
             onSalvo?.()
           }}
-          nivel={40}
+          nivel={profundidadeBase + 2}
         />
       )}
     </>

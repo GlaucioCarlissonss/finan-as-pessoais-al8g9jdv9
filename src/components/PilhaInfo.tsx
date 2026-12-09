@@ -16,9 +16,8 @@
  * Usado por Início, Contas e Dashboard Financeiro — as telas chamam este
  * componente em vez de montar a própria pilha.
  */
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { Cartao, Categoria, Conta, Lancamento } from '@/lib/dados'
-import { moeda } from '@/lib/format'
 import { Camada } from '@/components/Camada'
 import { PilhaLancamentos, type ModoSoma } from '@/components/PilhaLancamentos'
 import { ChevronRight } from 'lucide-react'
@@ -32,14 +31,14 @@ export type ItemInfo = {
   cor?: 'receita' | 'despesa' | 'neutro'
   /** Lançamentos que formam este valor: abrem a lista no nível 2. */
   lista?: Lancamento[]
+  /** Total do card, já calculado pela tela (não é parseado de texto). */
+  total?: number
   /** Como o rodapé da lista soma (saldo = 'com', soma simples = 'sem'). */
   modo?: ModoSoma
   /** Valor de ajuste que não é lançamento (ex.: saldo inicial). */
   ajuste?: number
-  /** Rótulo do botão invisível que envolve o valor (acessibilidade). */
+  /** Rótulo do botão que envolve o valor (acessibilidade). */
   rotuloAbrir?: string
-  /** Natureza para colorir o valor da lista. */
-  natureza?: 'receita' | 'despesa'
 }
 
 export function PilhaInfo({
@@ -70,12 +69,15 @@ export function PilhaInfo({
   onFechar: () => void
 }) {
   const [indice, setIndice] = useState<number | null>(null)
-  const item = indice === null ? null : itens[indice]
 
-  if (!aberta) {
-    if (indice !== null) setIndice(null)
-    return null
-  }
+  /* Fechar a composição zera a pilha inteira. */
+  useEffect(() => {
+    if (!aberta) setIndice(null)
+  }, [aberta])
+
+  if (!aberta) return null
+
+  const item = indice === null ? null : itens[indice]
 
   return (
     <>
@@ -83,19 +85,18 @@ export function PilhaInfo({
         profundidade={1}
         titulo={titulo}
         subtitulo={subtitulo}
+        rotuloVoltar={undefined}
         onFechar={onFechar}
         className="sm:max-w-lg"
         rodape={
-          rodape ? (
-            <p className="text-xs text-slate-500">{rodape}</p>
-          ) : (
-            <p className="text-xs text-slate-500">Toque em uma linha para ver os lançamentos.</p>
-          )
+          <p className="text-xs text-slate-500">
+            {rodape || 'Toque em uma linha com lançamentos para abrir a lista que a forma.'}
+          </p>
         }
       >
         <dl className="divide-y divide-slate-100">
           {itens.map((it, i) => {
-            const abre = Boolean(it.lista)
+            const abre = Boolean(it.lista && it.lista.length > 0)
             const conteudo = (
               <>
                 <div className="min-w-0 flex-1">
@@ -113,7 +114,10 @@ export function PilhaInfo({
                   {it.valor}
                 </dd>
                 {abre && (
-                  <ChevronRight aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-slate-300" />
+                  <ChevronRight
+                    aria-hidden="true"
+                    className="mt-0.5 size-4 shrink-0 text-slate-300"
+                  />
                 )}
               </>
             )
@@ -138,14 +142,16 @@ export function PilhaInfo({
         </dl>
       </Camada>
 
-      {/* Nível 2: a lista da linha clicada (e o detalhe/edição por cima dela). */}
+      {/* Nível 2: a lista da linha clicada (detalhe e edição por cima dela). */}
       <PilhaLancamentos
-        aberta={Boolean(item && item.lista)}
+        aberta={item !== null}
         profundidadeBase={2}
         titulo={item ? item.rotulo : ''}
-        subtitulo={`${titulo}${item && item.lista ? ` · ${item.lista.length} lançamento(s)` : ''}`}
+        subtitulo={
+          item ? `${subtitulo || titulo} · ${item.lista ? item.lista.length : 0} lançamento(s)` : ''
+        }
         lista={item?.lista || []}
-        total={item ? Number(item.valor.replace(/[^\d,-]/g, '').replace(/\./g, '').replace(',', '.')) || 0 : 0}
+        total={item?.total ?? 0}
         modo={item?.modo || 'sem'}
         ajuste={item?.ajuste || 0}
         categorias={categorias}

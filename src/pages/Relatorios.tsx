@@ -1,9 +1,22 @@
-/* Relatórios: pizza de despesas/renda por categoria, evolução mensal
-   (renda vs despesas) e exportação CSV do período.
+/* Relatórios: pizza de despesas/renda/devoluções por categoria, evolução
+   (renda vs devoluções vs despesas) e exportação CSV do período.
 
-   CORREÇÃO DE DINHEIRO (08/12/2026): o relatório somava estorno/desconto de
-   fatura como receita. Agora há três naturezas — Renda, Devoluções e Despesas —
-   e o resultado é renda − despesas + devoluções. */
+   CORREÇÃO DE DINHEIRO (08/12 e 09/12/2026): o relatório somava estorno/desconto
+   de fatura como receita. Agora há três naturezas — Renda, Devoluções e Despesas
+   — e o resultado é renda − despesas. As devoluções existem, aparecem em card e
+   pizza próprios, e NÃO entram na conta (regra do dono, 09/12/2026).
+
+   PILHA DE PAINÉIS (ordem do dono, 09/12/2026, repetida): "todo gráfico, todo
+   número, seja clicável e abra a tela flutuante com o detalhamento da
+   informação". Nesta tela, TODO elemento com número abre a pilha:
+     · os 4 cards de KPI (composição → lista → detalhe → edição);
+     · cada fatia da pizza, pela própria fatia, pela legenda e pela linha da
+       tabela "Resumo comparativo";
+     · cada barra do gráfico de evolução (composição do dia/mês → lista).
+   Fechar um nível volta para o anterior com o mês, o escopo (mês/ano) e a
+   rolagem preservados — a tela de trás nunca é desmontada nem navegada.
+   O motor é um só (`Camada` + `PilhaInfo` + `PilhaLancamentos`), não um por
+   tela. */
 import { useMemo, useState } from 'react'
 import { useToast } from '@/hooks/use-toast'
 import { type DadosApp } from '@/hooks/useDados'
@@ -19,7 +32,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { ChevronLeft, ChevronRight, Download } from 'lucide-react'
-import { PilhaLancamentos } from '@/components/PilhaLancamentos'
+import { PilhaInfo, type ItemInfo } from '@/components/PilhaInfo'
 import {
   Bar,
   BarChart,
@@ -51,85 +64,285 @@ const CORES_GRAFICO = [
   '#64748b',
 ]
 
+type Natureza = 'renda' | 'devolucao' | 'despesa'
+
+type Fatia = {
+  chave: string
+  nome: string
+  valor: number
+  cor: string
+  /** Quantas categorias a fatia agrupa (a fatia "Outros" agrupa várias). */
+  agrupadas: number
+  lista: import('@/lib/dados').Lancamento[]
+}
+
+/** Qual número está aberto na pilha desta tela. */
+type Alvo =
+  | { tipo: 'kpi'; natureza: Natureza | 'resultado' }
+  | { tipo: 'fatia'; natureza: Natureza; chave: string }
+  | { tipo: 'ponto'; indice: number }
+  | null
+
+const ROTULO_NATUREZA: Record<Natureza, string> = {
+  renda: 'Renda',
+  devolucao: 'Devoluções e estornos',
+  despesa: 'Despesas',
+}
+
+const TITULO_PONTO = (rotulo: string) => `Detalhamento de ${rotulo}`
+
 export default function Relatorios({ dados, mes, onMes }: Props) {
-  const { lancamentos, categorias } = dados
+  const { lancamentos, categorias, contas, cartoes } = dados
   const [escopo, setEscopo] = useState<'mes' | 'ano'>('mes')
-  const [ano] = useState(() => new Date().getFullYear())
+  const [ano] = useState(() => Number(mes.slice(0, 4)))
   const { toast } = useToast()
 
   const inicio = escopo === 'mes' ? mes : `${ano}-01`
   const fim = escopo === 'mes' ? mes : `${ano}-12`
+  const rotuloPeriodo = escopo === 'mes' ? rotuloMes(mes) : `Ano ${ano}`
 
-  const { renda, devolucoes, despesas, resultado } = useMemo(
-    () => totaisDoPeriodo(lancamentos, inicio, fim),
+  /* Lançamentos do período, uma vez só — tudo abaixo sai daqui. */
+  const noPeriodo = useMemo(
+    () => lancamentos.filter((l) => l.data.slice(0, 7) >= inicio && l.data.slice(0, 7) <= fim),
     [lancamentos, inicio, fim],
   )
 
-  const porCategoria = useMemo(() => {
-    const noPeriodo = lancamentos.filter(
-      (l) => l.data.slice(0, 7) >= inicio && l.data.slice(0, 7) <= fim,
-    )
-    function agrupar(natureza: 'renda' | 'devolucao' | 'despesa') {
-      const mapa = new Map<string, number>()
-      for (const l of noPeriodo) {
-        const ehRenda = l.tipo === 'receita' && !ehCreditoDeFatura(l)
-        const ehDevolucao = ehCreditoDeFatura(l)
-        const pertence =
-          (natureza === 'renda' && ehRenda) ||
-          (natureza === 'devolucao' && ehDevolucao) ||
-          (natureza === 'despesa' && l.tipo === 'despesa')
-        if (!pertence) continue
-        const id = l.categoria_id || 'sem'
-        mapa.set(id, (mapa.get(id) || 0) + l.valor)
-      }
-      return Array.from(mapa.entries())
-        .map(([id, valor]) => {
-          const cat = categorias.find((c) => c.id === id)
-          return {
-            nome: cat ? `${cat.icone} ${cat.nome}` : 'Sem categoria',
-            valor,
-            cor: cat?.cor || '#94a3b8',
-          }
-        })
-        .sort((a, b) => b.valor - a.valor)
-    }
-    return { renda: agrupar('renda'), devolucao: agrupar('devolucao'), despesa: agrupar('despesa') }
-  }, [lancamentos, categorias, inicio, fim])
+  const totais = useMemo(() => totaisDoPeriodo(noPeriodo), [noPeriodo])
 
+  const porNatureza = useMemo(() => {
+    const separar = (n: Natureza) =>
+      noPeriodo.filter((l) =>
+        n === 'despesa'
+          ? l.tipo === 'despesa'
+          : n === 'devolucao'
+            ? ehCreditoDeFatura(l)
+            : l.tipo === 'receita' && !ehCreditoDeFatura(l),
+      )
+    return {
+      renda: separar('renda'),
+      devolucao: separar('devolucao'),
+      despesa: separar('despesa'),
+    }
+  }, [noPeriodo])
+
+  /* Uma fatia por categoria, com a LISTA dentro dela (é o que abre no nível 2).
+     Acima de 10 categorias o resto vira "Outros", e a fatia "Outros" carrega a
+     lista inteira — nenhuma informação fica sem drill. */
+  const fatias = useMemo(() => {
+    const montar = (n: Natureza): Fatia[] => {
+      const mapa = new Map<string, Fatia>()
+      for (const l of porNatureza[n]) {
+        const id = l.categoria_id || 'sem'
+        const atual = mapa.get(id)
+        if (atual) {
+          atual.valor += l.valor
+          atual.lista.push(l)
+        } else {
+          const cat = categorias.find((c) => c.id === id)
+          mapa.set(id, {
+            chave: id,
+            nome: cat ? cat.nome : 'Sem categoria',
+            valor: l.valor,
+            cor: cat?.cor || '#94a3b8',
+            agrupadas: 1,
+            lista: [l],
+          })
+        }
+      }
+      const ordenadas = [...mapa.values()].sort((a, b) => b.valor - a.valor)
+      if (ordenadas.length <= 10) return ordenadas
+      const topo = ordenadas.slice(0, 9)
+      const resto = ordenadas.slice(9)
+      const total = resto.reduce((s, f) => s + f.valor, 0)
+      topo.push({
+        chave: 'outros',
+        nome: `Outros (${resto.length} categorias)`,
+        valor: total,
+        cor: '#94a3b8',
+        agrupadas: resto.length,
+        lista: resto.flatMap((f) => f.lista),
+      })
+      return topo
+    }
+    return { renda: montar('renda'), devolucao: montar('devolucao'), despesa: montar('despesa') }
+  }, [porNatureza, categorias])
+
+  /* Evolução: um ponto por dia (escopo mês) ou por mês (escopo ano), cada um
+     com as três listas que formam as barras. */
   const evolucao = useMemo(() => {
-    const somar = (ls: typeof lancamentos) => ({
-      renda: ls
-        .filter((l) => l.tipo === 'receita' && !ehCreditoDeFatura(l))
-        .reduce((s, l) => s + l.valor, 0),
-      devolucoes: ls.filter((l) => ehCreditoDeFatura(l)).reduce((s, l) => s + l.valor, 0),
-      despesas: ls.filter((l) => l.tipo === 'despesa').reduce((s, l) => s + l.valor, 0),
-    })
+    const ponto = (rotulo: string, de: typeof lancamentos) => {
+      const renda = de.filter((l) => l.tipo === 'receita' && !ehCreditoDeFatura(l))
+      const devolucoes = de.filter((l) => ehCreditoDeFatura(l))
+      const despesas = de.filter((l) => l.tipo === 'despesa')
+      const somar = (ls: typeof lancamentos) => ls.reduce((s, l) => s + l.valor, 0)
+      return {
+        rotulo,
+        renda: somar(renda),
+        devolucoes: somar(devolucoes),
+        despesas: somar(despesas),
+        listaRenda: renda,
+        listaDevolucoes: devolucoes,
+        listaDespesas: despesas,
+      }
+    }
     if (escopo === 'mes') {
       const dias = new Date(Number(mes.slice(0, 4)), Number(mes.slice(5, 7)), 0).getDate()
       return Array.from({ length: dias }, (_, i) => {
         const dia = String(i + 1).padStart(2, '0')
         const data = `${mes}-${dia}`
-        return { rotulo: dia, ...somar(lancamentos.filter((l) => l.data === data)) }
+        return ponto(
+          dia,
+          noPeriodo.filter((l) => l.data === data),
+        )
       })
     }
     return Array.from({ length: 12 }, (_, i) => {
       const m = String(i + 1).padStart(2, '0')
-      return {
-        rotulo: rotuloMesCurto(`${ano}-${m}`),
-        ...somar(lancamentos.filter((l) => l.data.slice(0, 7) === `${ano}-${m}`)),
-      }
+      const chave = `${ano}-${m}`
+      return ponto(
+        rotuloMesCurto(chave),
+        noPeriodo.filter((l) => l.data.slice(0, 7) === chave),
+      )
     })
-  }, [lancamentos, escopo, mes, ano])
+  }, [escopo, mes, ano, noPeriodo])
+
+  const [alvo, setAlvo] = useState<Alvo>(null)
+
+  /* Nível 1 do KPI: a composição do número (a mesma fórmula que o card usa). */
+  const itensDoAlvo = useMemo<ItemInfo[]>(() => {
+    if (!alvo) return []
+    if (alvo.tipo === 'kpi') {
+      const base: ItemInfo[] = [
+        {
+          rotulo: 'Renda',
+          valor: moeda(totais.renda),
+          cor: 'receita',
+          total: totais.renda,
+          lista: porNatureza.renda,
+          modo: 'sem',
+          nota: `${porNatureza.renda.length} lançamento(s) · não inclui estorno nem desconto de fatura`,
+        },
+        {
+          rotulo: 'Devoluções e estornos',
+          valor: moeda(totais.devolucoes),
+          cor: 'neutro',
+          total: totais.devolucoes,
+          lista: porNatureza.devolucao,
+          modo: 'sem',
+          nota: `${porNatureza.devolucao.length} crédito(s) de fatura · fora do resultado`,
+        },
+        {
+          rotulo: 'Despesas',
+          valor: moeda(totais.despesas),
+          cor: 'despesa',
+          total: totais.despesas,
+          lista: porNatureza.despesa,
+          modo: 'sem',
+          nota: `${porNatureza.despesa.length} lançamento(s)`,
+        },
+        {
+          rotulo: 'Resultado',
+          valor: moeda(totais.resultado),
+          cor: totais.resultado >= 0 ? 'receita' : 'despesa',
+          nota: `${moeda(totais.renda)} − ${moeda(totais.despesas)} (devoluções ficam fora)`,
+        },
+      ]
+      if (alvo.natureza === 'resultado') return base
+      return base.filter((i) => i.rotulo === ROTULO_NATUREZA[alvo.natureza])
+    }
+    if (alvo.tipo === 'ponto') {
+      const p = evolucao[alvo.indice]
+      if (!p) return []
+      return [
+        {
+          rotulo: 'Renda',
+          valor: moeda(p.renda),
+          cor: 'receita',
+          total: p.renda,
+          lista: p.listaRenda,
+          modo: 'sem',
+          nota: `${p.listaRenda.length} lançamento(s)`,
+        },
+        {
+          rotulo: 'Devoluções e estornos',
+          valor: moeda(p.devolucoes),
+          cor: 'neutro',
+          total: p.devolucoes,
+          lista: p.listaDevolucoes,
+          modo: 'sem',
+          nota: `${p.listaDevolucoes.length} crédito(s) de fatura`,
+        },
+        {
+          rotulo: 'Despesas',
+          valor: moeda(p.despesas),
+          cor: 'despesa',
+          total: p.despesas,
+          lista: p.listaDespesas,
+          modo: 'sem',
+          nota: `${p.listaDespesas.length} lançamento(s)`,
+        },
+        {
+          rotulo: 'Resultado',
+          valor: moeda(p.renda - p.despesas),
+          cor: p.renda - p.despesas >= 0 ? 'receita' : 'despesa',
+          nota: 'renda − despesas',
+        },
+      ]
+    }
+    return []
+  }, [alvo, totais, porNatureza, evolucao])
+
+  /* Título e subtítulo do nível 1, conforme o que foi clicado. */
+  const tituloAlvo = useMemo(() => {
+    if (!alvo) return ''
+    if (alvo.tipo === 'kpi')
+      return alvo.natureza === 'resultado'
+        ? `Resultado de ${rotuloPeriodo}`
+        : `${ROTULO_NATUREZA[alvo.natureza]} de ${rotuloPeriodo}`
+    if (alvo.tipo === 'ponto') {
+      const p = evolucao[alvo.indice]
+      if (!p) return ''
+      return TITULO_PONTO(
+        escopo === 'mes'
+          ? `${p.rotulo}/${mes.slice(5, 7)}/${mes.slice(0, 4)}`
+          : `${p.rotulo} de ${ano}`,
+      )
+    }
+    return ''
+  }, [alvo, evolucao, escopo, mes, ano, rotuloPeriodo])
+
+  /* Nível 1 da FATIA: a composição dela por lançamento individual (é a lista
+     que o dono pediu no "menor nível de detalhe"). */
+  const fatiaAberta = useMemo(() => {
+    if (!alvo || alvo.tipo !== 'fatia') return null
+    const lista = fatias[alvo.natureza]
+    return lista.find((f) => f.chave === alvo.chave) || null
+  }, [alvo, fatias])
+
+  const itensFatia = useMemo<ItemInfo[]>(() => {
+    if (!fatiaAberta) return []
+    return fatiaAberta.lista
+      .slice()
+      .sort((a, b) => b.valor - a.valor)
+      .map((l) => ({
+        rotulo: l.descricao || 'Sem descrição',
+        valor: moeda(l.valor),
+        cor: l.tipo === 'receita' ? ('receita' as const) : ('despesa' as const),
+        nota: `${l.data.slice(8, 10)}/${l.data.slice(5, 7)}/${l.data.slice(0, 4)}${l.pago ? '' : ' · previsto'}`,
+        lista: [l],
+        total: l.valor,
+        modo: 'sem' as const,
+        rotuloAbrir: `Ver os detalhes de ${l.descricao || 'lançamento'}`,
+      }))
+  }, [fatiaAberta])
 
   function exportarCsv() {
-    const linhas = lancamentos
-      .filter((l) => l.data.slice(0, 7) >= inicio && l.data.slice(0, 7) <= fim)
-      .sort((a, b) => a.data.localeCompare(b.data))
+    const linhas = noPeriodo.slice().sort((a, b) => a.data.localeCompare(b.data))
     const cabecalho = 'data;natureza;descricao;categoria;valor;pago;conta;cartao;tags'
     const corpo = linhas.map((l) => {
       const cat = categorias.find((c) => c.id === l.categoria_id)
-      const conta = dados.contas.find((c) => c.id === l.conta_id)
-      const cartao = dados.cartoes.find((c) => c.id === l.cartao_id)
+      const conta = contas.find((c) => c.id === l.conta_id)
+      const cartao = cartoes.find((c) => c.id === l.cartao_id)
       const natureza = ehCreditoDeFatura(l) ? 'devolucao' : l.tipo
       return [
         l.data,
@@ -155,6 +368,44 @@ export default function Relatorios({ dados, mes, onMes }: Props) {
     URL.revokeObjectURL(url)
     toast({ title: 'CSV exportado', description: `${linhas.length} lançamento(s) do período.` })
   }
+
+  /* Cards de KPI: cada número é um botão. */
+  const kpis: Array<{
+    chave: Natureza | 'resultado'
+    titulo: string
+    valor: string
+    classe: string
+    nota: string
+  }> = [
+    {
+      chave: 'renda',
+      titulo: 'Renda',
+      valor: moeda(totais.renda),
+      classe: 'text-emerald-600',
+      nota: `${porNatureza.renda.length} lançamento(s)`,
+    },
+    {
+      chave: 'devolucao',
+      titulo: 'Devoluções e estornos',
+      valor: moeda(totais.devolucoes),
+      classe: 'text-teal-700',
+      nota: 'fora do resultado',
+    },
+    {
+      chave: 'despesa',
+      titulo: 'Despesas',
+      valor: moeda(totais.despesas),
+      classe: 'text-rose-600',
+      nota: `${porNatureza.despesa.length} lançamento(s)`,
+    },
+    {
+      chave: 'resultado',
+      titulo: 'Resultado',
+      valor: moeda(totais.resultado),
+      classe: totais.resultado >= 0 ? 'text-slate-900' : 'text-rose-600',
+      nota: 'renda − despesas · devoluções fora',
+    },
+  ]
 
   return (
     <div className="space-y-4 p-4">
@@ -204,45 +455,54 @@ export default function Relatorios({ dados, mes, onMes }: Props) {
         )}
       </div>
 
+      <p className="rounded-lg border border-sky-100 bg-sky-50 px-3 py-2 text-xs text-sky-900">
+        Toque em qualquer número, fatia ou barra para abrir o detalhamento por cima desta tela. Ao
+        fechar, você volta para cá com o período escolhido.
+      </p>
+
       <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
-        <Card>
-          <CardContent className="p-3">
-            <p className="text-xs text-slate-500">Renda</p>
-            <p className="text-base font-bold tabular-nums text-emerald-600">{moeda(renda)}</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-3">
-            <p className="text-xs text-slate-500">Devoluções e estornos</p>
-            <p className="text-base font-bold tabular-nums text-teal-700">{moeda(devolucoes)}</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-3">
-            <p className="text-xs text-slate-500">Despesas</p>
-            <p className="text-base font-bold tabular-nums text-rose-600">{moeda(despesas)}</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-3">
-            <p className="text-xs text-slate-500">Resultado</p>
-            <p
-              className={`text-base font-bold tabular-nums ${resultado >= 0 ? 'text-slate-900' : 'text-rose-600'}`}
+        {kpis.map((k) => (
+          <Card key={k.chave} className="p-0">
+            <button
+              type="button"
+              onClick={() => setAlvo({ tipo: 'kpi', natureza: k.chave })}
+              aria-label={`Ver o detalhamento de ${k.titulo} em ${rotuloPeriodo}`}
+              aria-haspopup="dialog"
+              className="w-full rounded-xl p-3 text-left hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-              {moeda(resultado)}
-            </p>
-            <p className="text-[11px] text-slate-500">renda − despesas + devoluções</p>
-          </CardContent>
-        </Card>
+              <p className="text-xs text-slate-500">{k.titulo}</p>
+              <p className={`text-base font-bold tabular-nums ${k.classe}`}>{k.valor}</p>
+              <p className="mt-0.5 text-[11px] leading-tight text-slate-500">{k.nota}</p>
+            </button>
+          </Card>
+        ))}
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <GraficoPizza titulo="Despesas por categoria" dados={porCategoria.despesa} />
-        <GraficoPizza titulo="Renda por categoria" dados={porCategoria.renda} />
+        <GraficoPizza
+          titulo="Despesas por categoria"
+          natureza="despesa"
+          total={totais.despesas}
+          dados={fatias.despesa}
+          onAbrir={(chave) => setAlvo({ tipo: 'fatia', natureza: 'despesa', chave })}
+        />
+        <GraficoPizza
+          titulo="Renda por categoria"
+          natureza="renda"
+          total={totais.renda}
+          dados={fatias.renda}
+          onAbrir={(chave) => setAlvo({ tipo: 'fatia', natureza: 'renda', chave })}
+        />
       </div>
 
-      {porCategoria.devolucao.length > 0 && (
-        <GraficoPizza titulo="Devoluções e estornos por categoria" dados={porCategoria.devolucao} />
+      {fatias.devolucao.length > 0 && (
+        <GraficoPizza
+          titulo="Devoluções e estornos por categoria"
+          natureza="devolucao"
+          total={totais.devolucoes}
+          dados={fatias.devolucao}
+          onAbrir={(chave) => setAlvo({ tipo: 'fatia', natureza: 'devolucao', chave })}
+        />
       )}
 
       <Card>
@@ -265,15 +525,38 @@ export default function Relatorios({ dados, mes, onMes }: Props) {
                 contentStyle={{ borderRadius: 12, fontSize: 13 }}
               />
               <Legend wrapperStyle={{ fontSize: 13 }} />
-              <Bar dataKey="renda" name="Renda" fill="#10b981" radius={[4, 4, 0, 0]} />
-              <Bar dataKey="devolucoes" name="Devoluções" fill="#14b8a6" radius={[4, 4, 0, 0]} />
-              <Bar dataKey="despesas" name="Despesas" fill="#ef4444" radius={[4, 4, 0, 0]} />
+              {/* Cada barra abre a composição do dia/mês. `cursor="pointer"` e
+                  role/aria dão a dica de que o gráfico é clicável. */}
+              <Bar
+                dataKey="renda"
+                name="Renda"
+                fill="#10b981"
+                radius={[4, 4, 0, 0]}
+                cursor="pointer"
+                onClick={(_d: unknown, indice: number) => setAlvo({ tipo: 'ponto', indice })}
+              />
+              <Bar
+                dataKey="devolucoes"
+                name="Devoluções"
+                fill="#14b8a6"
+                radius={[4, 4, 0, 0]}
+                cursor="pointer"
+                onClick={(_d: unknown, indice: number) => setAlvo({ tipo: 'ponto', indice })}
+              />
+              <Bar
+                dataKey="despesas"
+                name="Despesas"
+                fill="#ef4444"
+                radius={[4, 4, 0, 0]}
+                cursor="pointer"
+                onClick={(_d: unknown, indice: number) => setAlvo({ tipo: 'ponto', indice })}
+              />
             </BarChart>
           </ResponsiveContainer>
         </CardContent>
       </Card>
 
-      {porCategoria.despesa.length > 0 && (
+      {fatias.despesa.length > 0 && (
         <Card>
           <CardHeader className="pb-0">
             <CardTitle className="text-base">Resumo comparativo</CardTitle>
@@ -294,12 +577,32 @@ export default function Relatorios({ dados, mes, onMes }: Props) {
                 </tr>
               </thead>
               <tbody>
-                {porCategoria.despesa.map((d) => (
-                  <tr key={d.nome} className="border-t border-slate-100">
-                    <td className="py-1.5">{d.nome}</td>
+                {fatias.despesa.map((d) => (
+                  <tr key={d.chave} className="border-t border-slate-100">
+                    <td className="p-0">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setAlvo({ tipo: 'fatia', natureza: 'despesa', chave: d.chave })
+                        }
+                        aria-label={`Ver os lançamentos de ${d.nome}`}
+                        aria-haspopup="dialog"
+                        className="flex w-full items-center gap-2 py-1.5 text-left hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        <span
+                          aria-hidden="true"
+                          className="size-2.5 shrink-0 rounded-full"
+                          style={{ backgroundColor: d.cor }}
+                        />
+                        <span className="min-w-0 flex-1 truncate">{d.nome}</span>
+                        <span className="shrink-0 text-xs text-slate-400">
+                          {d.lista.length} lanç.
+                        </span>
+                      </button>
+                    </td>
                     <td className="py-1.5 text-right tabular-nums">{moeda(d.valor)}</td>
                     <td className="py-1.5 text-right tabular-nums text-slate-500">
-                      {despesas > 0 ? Math.round((d.valor / despesas) * 100) : 0}%
+                      {totais.despesas > 0 ? Math.round((d.valor / totais.despesas) * 100) : 0}%
                     </td>
                   </tr>
                 ))}
@@ -308,6 +611,44 @@ export default function Relatorios({ dados, mes, onMes }: Props) {
           </CardContent>
         </Card>
       )}
+
+      {/* Nível 1 dos KPIs e das barras: composição do número. */}
+      <PilhaInfo
+        aberta={alvo !== null && (alvo.tipo === 'kpi' || alvo.tipo === 'ponto')}
+        titulo={tituloAlvo}
+        subtitulo={rotuloPeriodo}
+        itens={itensDoAlvo}
+        rodape={
+          alvo?.tipo === 'kpi' && alvo.natureza === 'resultado'
+            ? 'Resultado = renda − despesas. Devoluções e estornos aparecem, mas não entram na conta: abatem a fatura do cartão.'
+            : 'Cada linha abre a lista dos lançamentos que a formam; na lista, toque num lançamento para ver tudo dele e, de lá, editar.'
+        }
+        categorias={categorias}
+        contas={contas}
+        cartoes={cartoes}
+        lancamentos={lancamentos}
+        onSalvo={dados.recarregar}
+        onFechar={() => setAlvo(null)}
+      />
+
+      {/* Nível 1 de uma FATIA: cada lançamento da categoria, valor por valor. */}
+      <PilhaInfo
+        aberta={alvo !== null && alvo.tipo === 'fatia'}
+        titulo={fatiaAberta ? `${fatiaAberta.nome} · ${rotuloPeriodo}` : 'Categoria'}
+        subtitulo={
+          fatiaAberta
+            ? `${fatiaAberta.lista.length} lançamento(s) · ${moeda(fatiaAberta.valor)}`
+            : undefined
+        }
+        itens={itensFatia}
+        rodape="Toque num lançamento para abrir todos os campos dele (e a edição por cima)."
+        categorias={categorias}
+        contas={contas}
+        cartoes={cartoes}
+        lancamentos={lancamentos}
+        onSalvo={dados.recarregar}
+        onFechar={() => setAlvo(null)}
+      />
     </div>
   )
 }
@@ -320,43 +661,93 @@ function deslocado(mes: string, delta: number): string {
 
 function GraficoPizza({
   titulo,
+  natureza,
+  total,
   dados,
+  onAbrir,
 }: {
   titulo: string
-  dados: Array<{ nome: string; valor: number; cor: string }>
+  natureza: Natureza
+  total: number
+  dados: Fatia[]
+  onAbrir: (chave: string) => void
 }) {
   return (
     <Card>
       <CardHeader className="pb-0">
         <CardTitle className="text-base">{titulo}</CardTitle>
       </CardHeader>
-      <CardContent className="h-64 pt-2">
+      <CardContent className="pt-2">
         {dados.length === 0 ? (
-          <p className="flex h-full items-center justify-center text-sm text-slate-500">
+          <p className="flex h-40 items-center justify-center text-sm text-slate-500">
             Sem dados no período.
           </p>
         ) : (
-          <ResponsiveContainer width="100%" height="100%">
-            <PieChart>
-              <Pie
-                data={dados}
-                dataKey="valor"
-                nameKey="nome"
-                innerRadius="45%"
-                outerRadius="75%"
-                paddingAngle={2}
-              >
-                {dados.map((d, i) => (
-                  <Cell key={d.nome} fill={d.cor || CORES_GRAFICO[i % CORES_GRAFICO.length]} />
-                ))}
-              </Pie>
-              <Tooltip
-                formatter={(v) => moeda(Number(v))}
-                contentStyle={{ borderRadius: 12, fontSize: 13 }}
-              />
-              <Legend wrapperStyle={{ fontSize: 12 }} />
-            </PieChart>
-          </ResponsiveContainer>
+          <>
+            <button
+              type="button"
+              onClick={() => onAbrir(dados[0].chave)}
+              aria-label={`Ver o detalhamento de ${titulo}`}
+              aria-haspopup="dialog"
+              className="w-full rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <p className="text-lg font-bold tabular-nums text-slate-900">{moeda(total)}</p>
+              <p className="text-xs text-slate-500">
+                {dados.length} categoria(s) · toque para abrir
+              </p>
+            </button>
+            <div className="mx-auto h-56 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie
+                    data={dados}
+                    dataKey="valor"
+                    nameKey="nome"
+                    innerRadius="45%"
+                    outerRadius="75%"
+                    paddingAngle={2}
+                    cursor="pointer"
+                    onClick={(_d: unknown, indice: number) => {
+                      const f = dados[indice]
+                      if (f) onAbrir(f.chave)
+                    }}
+                  >
+                    {dados.map((d, i) => (
+                      <Cell key={d.chave} fill={d.cor || CORES_GRAFICO[i % CORES_GRAFICO.length]} />
+                    ))}
+                  </Pie>
+                  <Tooltip
+                    formatter={(v) => moeda(Number(v))}
+                    contentStyle={{ borderRadius: 12, fontSize: 13 }}
+                  />
+                </PieChart>
+              </ResponsiveContainer>
+            </div>
+            {/* Legenda clicável: o caminho garantido (o toque na fatia depende
+                do alvo do SVG, a legenda é um botão de verdade). */}
+            <ul role="list" className="mt-1 space-y-0.5">
+              {dados.map((d) => (
+                <li key={d.chave}>
+                  <button
+                    type="button"
+                    onClick={() => onAbrir(d.chave)}
+                    aria-label={`Ver os lançamentos de ${d.nome} (${natureza === 'renda' ? 'renda' : natureza === 'devolucao' ? 'devolução' : 'despesa'})`}
+                    aria-haspopup="dialog"
+                    className="flex w-full items-center gap-2 rounded px-1 py-1 text-left text-sm hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="size-2.5 shrink-0 rounded-full"
+                      style={{ backgroundColor: d.cor }}
+                    />
+                    <span className="min-w-0 flex-1 truncate text-slate-600">{d.nome}</span>
+                    <span className="shrink-0 tabular-nums text-slate-500">{moeda(d.valor)}</span>
+                    <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-slate-300" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </>
         )}
       </CardContent>
     </Card>
