@@ -17,6 +17,15 @@
  * `valor_total_compra` é reescrito em TODAS as parcelas do grupo (novo valor ×
  * quantidade). Sem grupo identificado, a edição fica na própria parcela e o
  * diálogo diz o motivo.
+ *
+ * REPETIR AO SALVAR (pedido do dono, 09/12/2026: "no momento de salvar eu
+ * preciso da recorrência"): logo abaixo do Pago existe "Repetir este
+ * lançamento", desligado por padrão. Ligado, pede frequência, mês de início (o
+ * mês da competência deste lançamento) e mês de fim (vazio = Nunca, com o botão
+ * Full que limpa o fim). Ao salvar, o lançamento entra E o modelo nasce com a
+ * data DESTE lançamento e `proxima_geracao` na data seguinte — o mês salvo não
+ * é gerado de novo pelo cron. Lançamento que já veio de uma recorrência mostra
+ * de qual modelo veio e não deixa criar outro.
  */
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import {
@@ -29,7 +38,7 @@ import {
   type DadosLancamento,
   type Lancamento,
 } from '@/lib/dados'
-import { hoje, moeda, nomeMes } from '@/lib/format'
+import { hoje, moeda, nomeMes, rotuloData, rotuloMesCurto } from '@/lib/format'
 import { competenciaDaParcela, dataDaCompetencia, diaDoConsumo } from '@/lib/competencia'
 import {
   grupoDaParcela,
@@ -38,6 +47,13 @@ import {
   resumoDoAlcance,
   type Alcance,
 } from '@/lib/alcance'
+import {
+  buscarRecorrente,
+  criarRecorrenciaDoLancamento,
+  janelaValida,
+  mesDaData,
+  type Recorrente,
+} from '@/lib/recorrentes'
 import { DialogoAlcance } from '@/components/DialogoAlcance'
 import { Button } from '@/components/ui/button'
 import {
@@ -58,9 +74,10 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
-import { Link2, Loader2, Paperclip, X } from 'lucide-react'
+import { CalendarClock, Link2, Loader2, Paperclip, Repeat as InfinityIcon, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { urlAnexo } from '@/lib/dados'
+import { useToast } from '@/hooks/use-toast'
 
 type Props = {
   aberto: boolean
@@ -80,7 +97,17 @@ type Props = {
    */
   nivel?: number
 }
-type Erros = Partial<Record<'descricao' | 'valor' | 'data' | 'destino' | 'parcela', string>>
+type Erros = Partial<
+  Record<'descricao' | 'valor' | 'data' | 'destino' | 'parcela' | 'mesFim', string>
+>
+
+type Frequencia = Recorrente['frequencia']
+
+const FREQUENCIAS: { valor: Frequencia; rotulo: string }[] = [
+  { valor: 'mensal', rotulo: 'Mensal' },
+  { valor: 'semanal', rotulo: 'Semanal' },
+  { valor: 'anual', rotulo: 'Anual' },
+]
 
 const numeroBr = (v: string) => Number(v.replace(/\./g, '').replace(',', '.'))
 
@@ -96,7 +123,10 @@ export function ModalLancamento({
   onSalvo,
   nivel = 0,
 }: Props) {
+  const { toast } = useToast()
   const editando = Boolean(original)
+  const recorrenteId = original?.recorrente_id || ''
+  const viaRecorrencia = recorrenteId !== ''
   const [tipo, setTipo] = useState<'receita' | 'despesa'>('despesa')
   const [descricao, setDescricao] = useState('')
   const [valor, setValor] = useState('')
@@ -118,6 +148,14 @@ export function ModalLancamento({
   const [aviso, setAviso] = useState('')
   const inputArquivoRef = useRef<HTMLInputElement>(null)
 
+  /* ---- "Repetir este lançamento" ---- */
+  const [repetir, setRepetir] = useState(false)
+  const [frequencia, setFrequencia] = useState<Frequencia>('mensal')
+  const [mesFim, setMesFim] = useState('') // vazio = nunca
+  const [mesInicioEscolhido, setMesInicioEscolhido] = useState('') // vazio = mês deste lançamento
+  /* Modelo de origem, quando este lançamento veio de uma recorrência. */
+  const [modeloOrigem, setModeloOrigem] = useState<Recorrente | null>(null)
+
   const anexoAtual = original?.anexo || ''
   const urlAnexoAtual = original ? urlAnexo(original) : ''
 
@@ -137,6 +175,16 @@ export function ModalLancamento({
     return dataDaCompetencia(dataConsumo, cartaoEscolhido?.dia_fechamento ? cartaoEscolhido : null)
   }, [dataConsumo, cartaoEscolhido])
 
+  /* Mês de início da repetição: o escolhido ou, por padrão, o mês da
+     competência DESTE lançamento — a recorrência começa onde ele começa. */
+  const mesInicioDaRepeticao = mesInicioEscolhido || (competencia ? competencia.slice(0, 7) : '')
+  const podeRepetir = !viaRecorrencia
+  const mostrarJanela = repetir && podeRepetir
+  /* Dia que o modelo vai repetir: o DESTE lançamento (a mesma `data` que o cron
+     confere). É o que impede o mês salvo de nascer duas vezes. */
+  const dadosDataExibida =
+    original?.data || (dataConsumo ? dataDaCompetencia(dataConsumo, cartaoEscolhido || null) : '')
+
   const nNum = Number(parcelaNum) || 0
   const nTotal = Number(parcelaTotal) || 0
   const valorNum = numeroBr(valor) || 0
@@ -148,6 +196,10 @@ export function ModalLancamento({
     setAviso('')
     setPerguntando(false)
     setPendente(null)
+    setRepetir(false)
+    setFrequencia('mensal')
+    setMesFim('')
+    setMesInicioEscolhido('')
     if (original) {
       setTipo(original.tipo)
       setDescricao(original.descricao || '')
@@ -187,6 +239,26 @@ export function ModalLancamento({
     }
   }, [aberto, original, tipoInicial, contas, cartoes])
 
+  /* Lançamento gerado por recorrência: mostra DE QUAL modelo veio. Só leitura —
+     o modelo se edita na tela de Recorrentes, que é onde a janela de meses e a
+     pausa vivem. */
+  useEffect(() => {
+    const id = original?.recorrente_id || ''
+    if (!aberto || id === '') {
+      setModeloOrigem(null)
+      return
+    }
+    let vivo = true
+    setModeloOrigem(null)
+    ;(async () => {
+      const m = await buscarRecorrente(id)
+      if (vivo) setModeloOrigem(m)
+    })()
+    return () => {
+      vivo = false
+    }
+  }, [aberto, original])
+
   function validar(): boolean {
     const e: Erros = {}
     if (!descricao.trim()) e.descricao = 'Informe uma descrição.'
@@ -198,6 +270,13 @@ export function ModalLancamento({
       e.parcela = 'A parcela não pode ser maior que o total.'
     if (nNum > 0 !== nTotal > 0)
       e.parcela = 'Preencha a parcela e o total, ou deixe os dois vazios.'
+    if (mostrarJanela && mesInicioDaRepeticao && mesFim) {
+      if (mesFim < mesInicioDaRepeticao) {
+        e.mesFim = 'O mês de fim não pode ser anterior ao mês de início.'
+      } else if (!janelaValida(mesInicioDaRepeticao, mesFim)) {
+        e.mesFim = 'Use o formato mês/ano.'
+      }
+    }
     setErros(e)
     return Object.keys(e).length === 0
   }
@@ -269,6 +348,37 @@ export function ModalLancamento({
     return descreverMudanca(d) !== 'Nenhum campo alterado.'
   }
 
+  /**
+   * Cria a recorrência depois de o lançamento existir, com a `data` que ele
+   * REALMENTE ficou — a competência, não o dia da compra. É a mesma data que o
+   * cron confere, e é o que impede o mês salvo de ser gerado de novo.
+   */
+  async function aplicarRecorrencia(lancamentoId: string, dados: DadosLancamento) {
+    const { proxima } = await criarRecorrenciaDoLancamento(
+      {
+        id: lancamentoId,
+        data: dados.data,
+        descricao: dados.descricao,
+        valor: dados.valor,
+        tipo: dados.tipo,
+        categoria_id: dados.categoria_id,
+        conta_id: dados.conta_id,
+        cartao_id: dados.cartao_id,
+      },
+      {
+        frequencia,
+        mes_inicio: mesInicioDaRepeticao,
+        mes_fim: mesFim,
+      },
+    )
+    toast({
+      title: 'Lançamento salvo e repetição criada.',
+      description: proxima
+        ? `A próxima é ${rotuloData(proxima)}.`
+        : 'A janela escolhida terminou neste mês: não há próxima.',
+    })
+  }
+
   async function salvar(ev: FormEvent) {
     ev.preventDefault()
     if (salvando) return
@@ -285,8 +395,26 @@ export function ModalLancamento({
 
     setSalvando(true)
     try {
-      if (editando && original) await atualizarLancamento(original.id, dados)
-      else await criarLancamento(dados)
+      let id = original?.id || ''
+      let dataSalva = dados.data
+      if (editando && original) {
+        await atualizarLancamento(original.id, dados)
+      } else {
+        const novo = (await criarLancamento(dados)) as Lancamento
+        id = novo.id
+        dataSalva = (novo.data || dados.data).slice(0, 10)
+      }
+      if (mostrarJanela && id) {
+        // Falha aqui NÃO desfaz o lançamento: ele está salvo, e o aviso diz o
+        // que faltou para a pessoa repetir sem perder o dado.
+        try {
+          await aplicarRecorrencia(id, { ...dados, data: dataSalva })
+        } catch {
+          setAviso('Lançamento salvo, mas a repetição NÃO foi criada. Abra de novo e marque.')
+          await onSalvo?.()
+          return
+        }
+      }
       await onSalvo?.()
       onAberto(false)
     } catch {
@@ -689,6 +817,126 @@ export function ModalLancamento({
               </div>
               <Switch id="l-pago" checked={pago} onCheckedChange={setPago} />
             </div>
+
+            {/* -------- Repetir este lançamento (pedido do dono, 09/12/2026) -------- */}
+            {viaRecorrencia ? (
+              <div className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2.5 text-sm">
+                <p className="flex items-center gap-1.5 font-medium text-sky-900">
+                  <CalendarClock aria-hidden="true" className="size-4 shrink-0" />
+                  Gerado pela recorrência
+                </p>
+                <p className="mt-0.5 text-xs text-sky-800">
+                  {modeloOrigem
+                    ? `“${modeloOrigem.descricao}” · ${
+                        FREQUENCIAS.find((f) => f.valor === modeloOrigem.frequencia)?.rotulo ||
+                        modeloOrigem.frequencia
+                      } · desde ${rotuloMesCurto(
+                        modeloOrigem.mes_inicio || mesDaData(modeloOrigem.data_inicial),
+                      )}${modeloOrigem.mes_fim ? ` até ${rotuloMesCurto(modeloOrigem.mes_fim)}` : ''}.`
+                    : 'Este lançamento veio de um modelo recorrente.'}{' '}
+                  A repetição se muda em <strong>Recorrentes</strong>; aqui você edita só este mês.
+                </p>
+              </div>
+            ) : (
+              <div className="rounded-lg border border-slate-200 px-3 py-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <Label htmlFor="l-repetir" className="text-sm font-medium">
+                      Repetir este lançamento
+                    </Label>
+                    <p className="text-xs text-slate-500">
+                      Cria a recorrência junto com este — o mês salvo não é gerado de novo.
+                    </p>
+                  </div>
+                  <Switch
+                    id="l-repetir"
+                    checked={repetir}
+                    onCheckedChange={(v) => {
+                      setRepetir(v)
+                      if (v && !mesInicioEscolhido) setMesInicioEscolhido(mesInicioDaRepeticao)
+                    }}
+                  />
+                </div>
+
+                {mostrarJanela && (
+                  <div className="mt-3 space-y-3 border-t border-slate-100 pt-3">
+                    <div className="grid grid-cols-2 gap-3">
+                      <div className="space-y-1.5">
+                        <Label htmlFor="l-frequencia">Frequência</Label>
+                        <Select
+                          value={frequencia}
+                          onValueChange={(v) => setFrequencia(v as Frequencia)}
+                        >
+                          <SelectTrigger id="l-frequencia">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {FREQUENCIAS.map((f) => (
+                              <SelectItem key={f.valor} value={f.valor}>
+                                {f.rotulo}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      <div className="space-y-1.5">
+                        <Label htmlFor="l-mes-inicio">Mês de início</Label>
+                        <Input
+                          id="l-mes-inicio"
+                          type="month"
+                          value={mesInicioDaRepeticao}
+                          onChange={(e) => setMesInicioEscolhido(e.target.value)}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <Label htmlFor="l-mes-fim">Mês de fim</Label>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMesInicioEscolhido(mesInicioDaRepeticao)
+                            setMesFim('')
+                            setErros((p) => ({ ...p, mesFim: undefined }))
+                          }}
+                          className={cn(
+                            'inline-flex min-h-8 items-center gap-1 rounded-full border px-2.5 text-xs font-semibold transition-colors',
+                            mesFim === ''
+                              ? 'border-emerald-500 bg-emerald-50 text-emerald-700'
+                              : 'border-slate-200 text-slate-600 hover:bg-slate-50',
+                          )}
+                          title="Nunca termina (padrão)"
+                        >
+                          <InfinityIcon aria-hidden="true" className="size-3.5" />
+                          Full
+                        </button>
+                      </div>
+                      <Input
+                        id="l-mes-fim"
+                        type="month"
+                        value={mesFim}
+                        min={mesInicioDaRepeticao || undefined}
+                        onChange={(e) => setMesFim(e.target.value)}
+                        aria-invalid={Boolean(erros.mesFim)}
+                      />
+                      {erros.mesFim && (
+                        <p className="text-xs font-medium text-red-600">{erros.mesFim}</p>
+                      )}
+                      <p className="text-xs text-slate-500">
+                        {mesFim === ''
+                          ? 'Sem mês de fim: continua todo mês até você pausar em Recorrentes.'
+                          : `Gera de ${rotuloMesCurto(mesInicioDaRepeticao)} até ${rotuloMesCurto(
+                              mesFim,
+                            )}, nos dois meses.`}{' '}
+                        O dia é o deste lançamento ({rotuloData(dadosDataExibida) || '—'}), com o
+                        mesmo valor, categoria e conta ou cartão.
+                      </p>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
 
             {aviso && (
               <p

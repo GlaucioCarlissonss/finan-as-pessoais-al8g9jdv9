@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Regra de servidor dos modelos recorrentes (coleção `recorrentes`).
  *
  * POR QUE ESTE ARQUIVO EXISTE (defeito provado, 09/12/2026): a tela criava o
@@ -9,9 +9,17 @@
  *
  *   - create: `mes_inicio` cai para o mês de `data_inicial`, `mes_fim` vazio =
  *     nunca, e `proxima_geracao` = primeira data da janela;
+ *   - EXCEÇÃO DO CREATE (09/12/2026 — "recorrência na hora de salvar"): se o
+ *     corpo já traz uma `proxima_geracao` POSTERIOR à primeira data da janela,
+ *     ela é respeitada. É o caso do modelo criado junto com um lançamento que
+ *     já entrou: o primeiro mês está lançado e não pode ser gerado de novo.
+ *     Uma data depois de `mes_fim` vira vazio (o vazio é como o cron representa
+ *     "a janela terminou");
  *   - update: quando `data_inicial`, `frequencia`, `mes_inicio` ou `mes_fim`
  *     mudam, `proxima_geracao` é recalculada a partir do último lançamento já
  *     gerado (nunca antes dele, nunca fora da janela, '' se a janela acabou);
+ *     um update que mexe SÓ em `proxima_geracao` passa como veio — é assim que
+ *     a tela avança o modelo depois de salvar o lançamento;
  *   - janela inválida (formato ou fim antes do início) é RECUSADA.
  *
  * JSVM: toda a regra é repetida DENTRO de cada callback. Não existe `load()` no
@@ -63,6 +71,9 @@ onRecordCreateRequest((e) => {
     if (mesFim && mesDeData(atual) > mesFim) return ''
     return atual
   }
+  function dataMeioDia(iso) {
+    return iso ? String(iso).slice(0, 10) + ' 12:00:00.000Z' : ''
+  }
 
   var dataInicial = String(rec.getString('data_inicial') || '').slice(0, 10)
   if (dataInicial === '') throw new BadRequestError('Informe a data do lançamento.')
@@ -77,16 +88,19 @@ onRecordCreateRequest((e) => {
   }
 
   var frequencia = String(rec.getString('frequencia') || '') || 'mensal'
+  var primeira = proximaGeracao(dataInicial, mesInicio, mesFim, frequencia)
+  var pedida = String(rec.getString('proxima_geracao') || '').slice(0, 10)
+
   rec.set('mes_inicio', mesInicio)
   rec.set('mes_fim', mesFim)
   rec.set('data_inicial', dataInicial + ' 12:00:00.000Z')
-  rec.set(
-    'proxima_geracao',
-    dataMeioDia(proximaGeracao(dataInicial, mesInicio, mesFim, frequencia)),
-  )
 
-  function dataMeioDia(iso) {
-    return iso ? String(iso).slice(0, 10) + ' 12:00:00.000Z' : ''
+  if (pedida !== '' && pedida > primeira) {
+    // Modelo criado junto com o lançamento: o primeiro mês já entrou.
+    var foraDaJanela = mesFim !== '' && mesDeData(pedida) > mesFim
+    rec.set('proxima_geracao', foraDaJanela ? '' : dataMeioDia(pedida))
+  } else {
+    rec.set('proxima_geracao', dataMeioDia(primeira))
   }
 
   e.next()
@@ -154,6 +168,8 @@ onRecordUpdateRequest((e) => {
     String(rec.getString('mes_fim') || '') !== String(original.getString('mes_fim') || '')
 
   if (!mudouRegra) {
+    // Update que não mexe na janela (pausar, ativar, avançar a próxima geração
+    // depois de salvar o lançamento): passa como veio, sem recalcular por cima.
     e.next()
     return
   }
