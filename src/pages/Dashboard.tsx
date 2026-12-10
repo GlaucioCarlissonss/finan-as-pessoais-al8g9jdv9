@@ -20,15 +20,10 @@
 */
 import { useMemo, useState } from 'react'
 import { useDados, saldoTotal } from '@/hooks/useDados'
-import { deslocarMes, hoje, moeda, nomeMes, rotuloMesCurto, semaforo } from '@/lib/format'
-import {
-  faturaAberta,
-  faturasDoCartao,
-  lancamentosDaFaturaAberta,
-  limiteDisponivel,
-} from '@/lib/fatura'
+import { deslocarMes, moeda, nomeMes, rotuloMesCurto, semaforo } from '@/lib/format'
+import { faturaDoMes, lancamentosDaFatura } from '@/lib/fatura'
 import { diaDoConsumo } from '@/lib/competencia'
-import { resumoPeriodo, rotuloCriterio, separarPorNatureza } from '@/lib/ajustes'
+import { resumoPeriodo, rotuloCriterio, separarPorNatureza, ehCreditoDeFatura } from '@/lib/ajustes'
 import type { Lancamento } from '@/lib/dados'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -105,17 +100,26 @@ export default function Dashboard({ dados, mes, onMes, onEditar }: Props) {
   const criterioMes = rotuloCriterio('todos', resumo)
   const saldoAtual = saldoTotal(contas, lancamentos)
 
-  /* Fatura aberta: compras do mês de competência corrente, líquidas. */
-  const faturaAbertaTotal = cartoes.reduce((s, c) => s + faturaAberta(c, lancamentos), 0)
-  const limiteDisponivelTotal = cartoes.reduce((s, c) => s + limiteDisponivel(c, lancamentos), 0)
-  const limiteTotalCartoes = cartoes.reduce((s, c) => s + (c.limite_total || 0), 0)
-  const faturasAbertas = useMemo(
-    () =>
-      cartoes
-        .map((c) => faturasDoCartao(c, lancamentos)[0])
-        .filter((f) => Boolean(f) && f.mes >= mes)
-        .map((f) => f.mes),
+  /* Cartão do MÊS SELECIONADO (defeito medido 10/12/2026).
+     Antes: `faturaAberta(c, lancamentos)` sem mês, que por dentro é
+     `mesDaFaturaAtual()` = mês CORRENTE. O card ficava congelado no total do
+     mês corrente (R$ 11.640,41 de dez/2026) em qualquer mês escolhido — jan/2027
+     mostrava o número de dezembro e abr/2028 também.
+     Agora a conta é a mesma regra de sempre (compras − créditos de cartão), só
+     que no mês de competência EXIBIDO: `faturaDoMes(c, lancamentos, mes)`.
+     Mês sem lançamento de cartão dá R$ 0,00, como qualquer soma vazia. */
+  const faturasDoMes = useMemo(
+    () => cartoes.map((c) => faturaDoMes(c, lancamentos, mes)),
     [cartoes, lancamentos, mes],
+  )
+  const faturaAbertaTotal = faturasDoMes.reduce((s, f) => s + f.liquido, 0)
+  const limiteTotalCartoes = cartoes.reduce((s, c) => s + (c.limite_total || 0), 0)
+  /* Limite: o mesmo recorte de mês. "Livres" = limite cadastrado − o que o mês
+     consumiu. Acompanha o seletor em vez de repetir o número da fatura atual. */
+  const limiteDisponivelTotal = limiteTotalCartoes - faturaAbertaTotal
+  const faturasAbertas = useMemo(
+    () => faturasDoMes.filter((f) => f.quantidade > 0).map((f) => f.mes),
+    [faturasDoMes],
   )
 
   const despesasPorCategoria = useMemo(
@@ -203,19 +207,23 @@ export default function Dashboard({ dados, mes, onMes, onEditar }: Props) {
       }
     }
     if (painel === 'cartao') {
-      /* A fatura é LÍQUIDA e a lista traz compras e créditos: o rodapé soma o
-         crédito com sinal negativo (modo 'com') e fecha com o card. */
-      const ref = hoje()
+      /* A fatura é LÍQUIDA e a lista traz compras e créditos do MÊS EXIBIDO —
+         o mesmo recorte do card. O rodapé soma o crédito com sinal negativo
+         (modo 'com') e fecha com o número. */
       const lista = cartoes
-        .flatMap((c) => lancamentosDaFaturaAberta(c, lancamentos, ref))
+        .flatMap((c) => lancamentosDaFatura(c, lancamentos, mes))
         .sort((a, b) => diaDoConsumo(b).localeCompare(diaDoConsumo(a)))
       return {
         lista,
-        total: cartoes.reduce((s, c) => s + faturaAberta(c, lancamentos, ref), 0),
-        modo: 'com' as const,
+        total: faturaAbertaTotal,
+        modo: 'cartao' as const,
         ajuste: 0,
         legenda:
-          'fatura atual · ' + lista.length + (lista.length === 1 ? ' lançamento' : ' lançamentos'),
+          'cartão de ' +
+          nomeMes(mes) +
+          ' · ' +
+          lista.length +
+          (lista.length === 1 ? ' lançamento' : ' lançamentos'),
       }
     }
     const emConta = lancamentos
@@ -242,6 +250,8 @@ export default function Dashboard({ dados, mes, onMes, onEditar }: Props) {
     totalDespesas,
     totalDevolucoes,
     saldoAtual,
+    mes,
+    faturaAbertaTotal,
   ])
 
   return (
@@ -360,7 +370,7 @@ export default function Dashboard({ dados, mes, onMes, onEditar }: Props) {
             </p>
             <p className="mt-0.5 text-xs text-slate-500">
               {limiteTotalCartoes > 0
-                ? `${moeda(limiteDisponivelTotal)} livres de ${moeda(limiteTotalCartoes)}`
+                ? `${moeda(limiteDisponivelTotal)} livres de ${moeda(limiteTotalCartoes)} · cartão de ${rotuloMesCurto(mes)}`
                 : faturasAbertas.length > 0
                   ? `${faturasAbertas.length === 1 ? 'fatura' : 'faturas'} ${faturasAbertas
                       .map(rotuloMesCurto)

@@ -33,7 +33,7 @@ import { ModalLancamento } from '@/components/ModalLancamento'
 import { nomeCategoria, nomeDestino } from '@/components/pecas'
 import { Input } from '@/components/ui/input'
 
-export type ModoSoma = 'com' | 'sem'
+export type ModoSoma = 'com' | 'sem' | 'cartao'
 
 export type PilhaProps = {
   aberta: boolean
@@ -42,7 +42,13 @@ export type PilhaProps = {
   legenda?: string
   lista: Lancamento[]
   total: number
-  /** 'com': receita soma e despesa subtrai (saldo). 'sem': soma dos valores. */
+  /**
+   * 'com': receita soma e despesa subtrai (saldo).
+   * 'sem': soma dos valores.
+   * 'cartao': despesa soma e crédito de cartão subtrai — a fatura é LÍQUIDA
+   *           (compras − estornos). Sem este modo o painel do card de cartão
+   *           não fecha com o número do card: o crédito entrava como receita.
+   */
   modo?: ModoSoma
   /** Valor do card que não é lançamento (saldo inicial das contas). */
   ajuste?: number
@@ -127,15 +133,25 @@ export function PilhaLancamentos({
   const somas = useMemo(() => {
     const com = lista.reduce((s, l) => s + (l.tipo === 'receita' ? l.valor : -l.valor), 0)
     const sem = lista.reduce((s, l) => s + l.valor, 0)
-    return { com: centavos(com + (ajuste || 0)), sem: centavos(sem + (ajuste || 0)) }
+    /* Fatura LÍQUIDA: compra soma, crédito de cartão (estorno/desconto) subtrai.
+       É a mesma conta de `totalDaLinha` em @/lib/fatura. */
+    const cartao = lista.reduce((s, l) => s + (l.tipo === 'despesa' ? l.valor : -l.valor), 0)
+    return {
+      com: centavos(com + (ajuste || 0)),
+      sem: centavos(sem + (ajuste || 0)),
+      cartao: centavos(cartao + (ajuste || 0)),
+    }
   }, [lista, ajuste])
 
   if (!aberta) return null
 
-  const fechaCom = Math.abs(somas[modo] - total) < 0.02
-  const fechaOutra = Math.abs(somas[modo === 'com' ? 'sem' : 'com'] - total) < 0.02
-  const confere = fechaCom || fechaOutra
-  const soma = fechaCom ? somas[modo] : somas[modo === 'com' ? 'sem' : 'com']
+  const ordem: ModoSoma[] = [
+    modo,
+    ...(['com', 'sem', 'cartao'] as ModoSoma[]).filter((m) => m !== modo),
+  ]
+  const modoQueFecha = ordem.find((m) => Math.abs(somas[m] - total) < 0.02)
+  const confere = modoQueFecha !== undefined
+  const soma = somas[modoQueFecha ?? modo]
 
   const contexto =
     subtitulo ?? legenda ?? `${lista.length} ${lista.length === 1 ? 'lançamento' : 'lançamentos'}`
@@ -199,13 +215,16 @@ export function PilhaLancamentos({
             {filtrada.map((l) => {
               const cat = nomeCategoria(l, categorias)
               const parcela = textoParcela(l.parcela_num, l.parcela_total)
+              /* Crédito de cartão aparece como abatimento, não como entrada:
+                 é o que faz a linha bater com o total líquido da fatura. */
+              const ehCredito = l.tipo === 'receita' && Boolean(l.cartao_id)
               return (
                 <li key={l.id}>
                   <LinhaAberta
                     titulo={l.descricao || cat.nome}
                     rotuloAbrir={`Ver detalhes de ${l.descricao || cat.nome}`}
-                    valor={`${l.tipo === 'receita' ? '+' : '−'} ${moeda(l.valor)}`}
-                    valorCor={l.tipo}
+                    valor={`${ehCredito ? '+' : l.tipo === 'receita' ? '+' : '−'} ${moeda(l.valor)}`}
+                    valorCor={ehCredito ? 'despesa' : l.tipo}
                     onClick={() => setDetalhe(l)}
                     detalhe={
                       <>
