@@ -24,7 +24,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { Cartao, Categoria, Conta, Lancamento } from '@/lib/dados'
 import { moeda, rotuloData, rotuloMes } from '@/lib/format'
-import { diaDoConsumo, textoParcela } from '@/lib/competencia'
+import { diaDoConsumo, textoParcela, valorTotalCompra } from '@/lib/competencia'
 import { mesFatura } from '@/lib/fatura'
 import { Camada, LinhaAberta } from '@/components/Camada'
 import { BarraParcela } from '@/components/BarraParcela'
@@ -215,6 +215,7 @@ export function PilhaLancamentos({
             {filtrada.map((l) => {
               const cat = nomeCategoria(l, categorias)
               const parcela = textoParcela(l.parcela_num, l.parcela_total)
+              const totalCompra = valorTotalCompra(l)
               /* Crédito de cartão aparece como abatimento, não como entrada:
                  é o que faz a linha bater com o total líquido da fatura. */
               const ehCredito = l.tipo === 'receita' && Boolean(l.cartao_id)
@@ -232,6 +233,11 @@ export function PilhaLancamentos({
                           {rotuloData(diaDoConsumo(l))} · {cat.icone} {cat.nome}
                           {l.cartao_id && <> · fatura {rotuloMes(mesFatura(l))}</>}
                         </p>
+                        {parcela && totalCompra > 0 && (
+                          <p className="text-xs text-slate-500">
+                            Total da compra: {moeda(totalCompra)}
+                          </p>
+                        )}
                         <p className="truncate">{nomeDestino(l, contas, cartoes)}</p>
                         {parcela && (
                           <span className="mt-1 inline-flex">

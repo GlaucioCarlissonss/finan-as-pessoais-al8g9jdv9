@@ -8,9 +8,9 @@
  */
 import { NavLink } from 'react-router-dom'
 import type { Categoria, Conta, Cartao, Lancamento } from '@/lib/dados'
-import { rotuloData, rotuloMes } from '@/lib/format'
+import { moeda, rotuloData, rotuloMes } from '@/lib/format'
 import { mesFatura, nomeDoCartao } from '@/lib/fatura'
-import { diaDoConsumo, textoParcela } from '@/lib/competencia'
+import { diaDoConsumo, textoParcela, valorTotalCompra } from '@/lib/competencia'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { cn } from '@/lib/utils'
@@ -96,6 +96,7 @@ export function LinhaLancamento({
 }: LinhaProps) {
   const cat = nomeCategoria(l, categorias)
   const parcela = textoParcela(l.parcela_num, l.parcela_total)
+  const totalCompra = valorTotalCompra(l)
   return (
     <li className="flex items-center gap-3 py-2.5">
       <span
@@ -119,6 +120,7 @@ export function LinhaLancamento({
           {rotuloData(diaDoConsumo(l))} · {cat.nome} · {nomeDestino(l, contas, cartoes)}
           {l.cartao_id && ` · fatura ${rotuloMes(mesFatura(l))}`}
           {parcela ? ` · parcela ${parcela}` : ''}
+          {parcela && totalCompra > 0 ? ` (total ${moeda(totalCompra)})` : ''}
           {l.tags
             ? ` · ${l.tags
                 .split(',')
