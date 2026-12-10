@@ -1,17 +1,5 @@
 /// GET /backend/v1/api/health — prova de vida das rotas de automação do 81359.
-///
-/// Pedido da DONA (09/12/2026): uma rota que devolva 200 e a versão, para provar
-/// que `/backend/v1/api/*` voltou a existir. É SEPARADA do `/api/health` do
-/// PocketBase, que respondia 200 mesmo com todas as rotas de automação mortas —
-/// por isso ele não servia de prova.
-///
-/// Autenticação: a mesma das outras rotas, `x-api-key` = secret `API_N8N_KEY`
-/// (lido por nome; valor nunca no código). Sem chave ou com chave errada: 401.
-/// Secret ausente no servidor: 503 (falha fechada) — não se abre caminho anônimo
-/// que revele a versão do backend.
-///
-/// Resposta 200:
-///   { ok: true, rota, versao, app, agora, rotas: [...], autenticacao }
+/// (ver comentários no arquivo do projeto)
 routerAdd('GET', '/backend/v1/api/health', (e) => {
   var segredo = function (chave) {
     var v = ''
@@ -29,30 +17,45 @@ routerAdd('GET', '/backend/v1/api/health', (e) => {
     }
     return v
   }
-  var lerVersao = function () {
-    // A versão do app vem do package.json do projeto, lido a partir de __hooks
-    // (…/pocketbase/hooks): o caminho absoluto vale no Skip e no PocketBase local.
-    // $os.readFile devolve BYTES, não string — medido 09/12/2026: String(bytes)
-    // devolve "123,34,110,...". A decodificação é byte a byte.
-    var bruto = ''
-    try {
-      var bytes = $os.readFile(__hooks + '/../../package.json')
-      var pedacos = []
-      var bloco = ''
-      for (var i = 0; i < bytes.length; i++) {
-        bloco += String.fromCharCode(bytes[i])
-        if (bloco.length >= 512) {
-          pedacos.push(bloco)
-          bloco = ''
-        }
+  var lerTexto = function (caminho, limite) {
+    var bytes = $os.readFile(caminho)
+    var total = bytes.length < limite ? bytes.length : limite
+    var pedacos = []
+    var bloco = ''
+    for (var i = 0; i < total; i++) {
+      bloco += String.fromCharCode(bytes[i])
+      if (bloco.length >= 512) {
+        pedacos.push(bloco)
+        bloco = ''
       }
-      pedacos.push(bloco)
-      bruto = pedacos.join('')
-    } catch (_) {
-      bruto = ''
     }
-    var achado = bruto.match(/"version"\s*:\s*"([^"]+)"/)
-    return achado ? achado[1] : 'desconhecida'
+    pedacos.push(bloco)
+    return pedacos.join('')
+  }
+  var buscarVersao = function () {
+    var candidatos = [
+      __hooks + '/../../package.json',
+      __hooks + '/../package.json',
+      __hooks + '/package.json',
+      __hooks + '/../pb.js',
+      __hooks + '/../../.skip.config.json',
+      __hooks + '/../.skip.config.json',
+    ]
+    var tentativas = []
+    for (var i = 0; i < candidatos.length; i++) {
+      var caminho = candidatos[i]
+      var texto = ''
+      try {
+        texto = lerTexto(caminho, 4000)
+      } catch (err) {
+        tentativas.push({ caminho: caminho, erro: String(err).slice(0, 60) })
+        continue
+      }
+      var achado = texto.match(/"version"\s*:\s*"([0-9][^"]*)"/)
+      if (achado) return { versao: achado[1], fonte: caminho, tentativas: tentativas }
+      tentativas.push({ caminho: caminho, erro: 'sem "version" nos primeiros 4000 bytes' })
+    }
+    return { versao: 'desconhecida', fonte: 'nenhuma', tentativas: tentativas }
   }
 
   var esperada = segredo('API_N8N_KEY')
@@ -72,10 +75,13 @@ routerAdd('GET', '/backend/v1/api/health', (e) => {
     return e.json(401, { ok: false, erro: 'chave de API invalida ou ausente' })
   }
 
+  var v = buscarVersao()
   return e.json(200, {
     ok: true,
     rota: '/backend/v1/api/health',
-    versao: lerVersao(),
+    versao: v.versao,
+    fonte_versao: v.fonte,
+    tentativas_versao: v.tentativas,
     app: 'Financas Pessoais (81359)',
     agora: new Date().toISOString(),
     rotas: ['recorrentes'],
