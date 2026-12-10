@@ -42,7 +42,8 @@ export function Colunas({ larguras }: { larguras: LarguraColuna[] }) {
   return (
     <colgroup>
       {larguras.map((w, i) => {
-        const obj = typeof w === 'string' || w === undefined ? { width: w } : w
+        const obj: { width?: string; oculta?: string } =
+          typeof w === 'object' && w !== null ? w : { width: w as string | undefined }
         return (
           <col
             key={i}

@@ -39,7 +39,7 @@ import {
   type Lancamento,
 } from '@/lib/dados'
 import { deslocarMes, hoje, moeda, nomeMes, rotuloData, rotuloMesCurto } from '@/lib/format'
-import { competenciaDaParcela, dataDaCompetencia, diaDoConsumo } from '@/lib/competencia'
+import { dataDaCompetencia, diaDoConsumo, valorTotalCompra } from '@/lib/competencia'
 import { dividirCompra } from '@/lib/parcelamento'
 import {
   grupoDaParcela,
@@ -99,7 +99,7 @@ type Props = {
   nivel?: number
 }
 type Erros = Partial<
-  Record<'descricao' | 'valor' | 'data' | 'destino' | 'parcela' | 'parcelas' | 'mesFim', string>
+  Record<'descricao' | 'valor' | 'data' | 'destino' | 'parcelas' | 'mesFim', string>
 >
 
 type Frequencia = Recorrente['frequencia']
@@ -139,7 +139,7 @@ export function ModalLancamento({
   const [parcelaNum, setParcelaNum] = useState('')
   const [parcelaTotal, setParcelaTotal] = useState('')
   const [valorTotal, setValorTotal] = useState('')
-  const [parcelas, setParcelas] = useState('') // NOVO: em quantas vezes (1 = à vista)
+  const [parcelas, setParcelas] = useState('') // em quantas vezes (1 = à vista)
   const [grupo, setGrupo] = useState('')
   const [anexo, setAnexo] = useState<File | null>(null) // arquivo escolhido (novo)
   const [removerAnexo, setRemoverAnexo] = useState(false) // remove o arquivo salvo
@@ -195,7 +195,6 @@ export function ModalLancamento({
   const nNum = Number(parcelaNum) || 0
   const nTotal = Number(parcelaTotal) || 0
   const valorNum = numeroBr(valor) || 0
-  const totalDerivado = nTotal > 1 && valorNum > 0 ? Math.round(valorNum * nTotal * 100) / 100 : 0
   const valorDaParcela = parcelando ? Math.round((valorNum / qtdParcelas) * 100) / 100 : valorNum
   const competenciaDaUltima =
     parcelando && competencia ? deslocarMes(competencia.slice(0, 7), qtdParcelas - 1) : ''
@@ -277,10 +276,6 @@ export function ModalLancamento({
     if (!valor.trim() || !Number.isFinite(v) || v <= 0) e.valor = 'Informe um valor maior que zero.'
     if (!dataConsumo) e.data = 'Informe o dia da compra.'
     if (!destino) e.destino = 'Escolha uma conta ou cartão.'
-    if (nNum > 0 && nTotal > 0 && nNum > nTotal)
-      e.parcela = 'A parcela não pode ser maior que o total.'
-    if (nNum > 0 !== nTotal > 0)
-      e.parcela = 'Preencha a parcela e o total, ou deixe os dois vazios.'
     if (parcelas.trim() !== '' && (!Number.isInteger(Number(parcelas)) || Number(parcelas) < 1))
       e.parcelas = 'Informe um número de parcelas inteiro (1 ou mais).'
     if (mostrarJanela && mesInicioDaRepeticao && mesFim) {
@@ -570,139 +565,7 @@ export function ModalLancamento({
               ))}
             </div>
 
-            {/* Código da compra (só edição): é o que liga as parcelas e habilita o alcance. */}
-            {editando && (ehParcelada || grupo !== '') && (
-              <div className="space-y-1.5">
-                <Label htmlFor="l-grupo">Código da compra</Label>
-                <Input
-                  id="l-grupo"
-                  value={grupo}
-                  onChange={(e) => setGrupo(e.target.value.slice(0, 60))}
-                  placeholder="preenchido automaticamente"
-                />
-                <p className="text-xs text-slate-500">
-                  Liga as parcelas desta mesma compra. É por ele que o app sabe quais lançamentos
-                  alterar quando você edita uma parcela. Vazio = a compra é tratada como uma parcela
-                  só.
-                </p>
-              </div>
-            )}
-            {editando && parcela && (
-              <p className="text-xs text-slate-500">
-                Esta é a parcela {parcela} de {nomeMes(competencia)}.
-                {valorTotalCompra(original) > 0 &&
-                  ` A compra inteira é de ${moeda(valorTotalCompra(original))}.`}
-              </p>
-            )}
-
             <div className="space-y-1.5">
-              <Label htmlFor="l-tags">Tags (opcional)</Label>
-=======
-            <div className="space-y-1.5">
-=======
-            {/* Código da compra (só edição): é o que liga as parcelas e habilita o alcance. */}
-            {editando && (ehParcelada || grupo !== '') && (
-              <div className="space-y-1.5">
-                <Label htmlFor="l-grupo">Código da compra</Label>
-                <Input
-                  id="l-grupo"
-                  value={grupo}
-                  onChange={(e) => setGrupo(e.target.value.slice(0, 60))}
-                  placeholder="preenchido automaticamente"
-                />
-                <p className="text-xs text-slate-500">
-                  Liga as parcelas desta mesma compra. É por ele que o app sabe quais lançamentos
-                  alterar quando você edita uma parcela. Vazio = a compra é tratada como uma parcela
-                  só.
-                </p>
-              </div>
-            )}
-            {editando && parcela && (
-              <p className="text-xs text-slate-500">
-                Esta é a parcela {parcela} de {nomeMes(competencia)}.
-                {valorTotalCompra(original) > 0 &&
-                  ` A compra inteira é de ${moeda(valorTotalCompra(original))}.`}
-              </p>
-            )}
-            <input type="hidden" value={parcelaNum} aria-hidden="true" />
-            <input type="hidden" value={parcelaTotal} aria-hidden="true" />
-            <input type="hidden" value={valorTotal} aria-hidden="true" />
-            <input type="hidden" value={totalDerivado} aria-hidden="true" />
-
-            <div className="space-y-1.5">
-              <Label htmlFor="l-tags">Tags (opcional)</Label>
-=======
-            <div className="space-y-1.5">
-              <Label htmlFor="l-tags">Tags (opcional)</Label>
-              <Label htmlFor="l-desc">Descrição</Label>
-=======
-            <div className="space-y-1.5">
-              <Label htmlFor="l-desc">Descrição</Label>
-=======
-            {/* Código da compra (só edição): é o que liga as parcelas e habilita o alcance. */}
-            {editando && (ehParcelada || grupo !== '') && (
-              <div className="space-y-1.5">
-                <Label htmlFor="l-grupo">Código da compra</Label>
-                <Input
-                  id="l-grupo"
-                  value={grupo}
-                  onChange={(e) => setGrupo(e.target.value.slice(0, 60))}
-                  placeholder="preenchido automaticamente"
-                />
-                <p className="text-xs text-slate-500">
-                  Liga as parcelas desta mesma compra. É por ele que o app sabe quais lançamentos
-                  alterar quando você edita uma parcela. Vazio = a compra é tratada como uma parcela
-                  só.
-                </p>
-              </div>
-            )}
-            {editando && parcela && (
-              <p className="text-xs text-slate-500">
-                Esta é a parcela {parcela} de {nomeMes(competencia)}.
-                {valorTotalCompra(original) > 0 &&
-                  ` A compra inteira é de ${moeda(valorTotalCompra(original))}.`}
-              </p>
-            )}
-
-            <div className="space-y-1.5">
-              <Label htmlFor="l-tags">Tags (opcional)</Label>
-=======
-            <div className="space-y-1.5">
-=======
-            {/* Código da compra (só edição): é o que liga as parcelas e habilita o alcance. */}
-            {editando && (ehParcelada || grupo !== '') && (
-              <div className="space-y-1.5">
-                <Label htmlFor="l-grupo">Código da compra</Label>
-                <Input
-                  id="l-grupo"
-                  value={grupo}
-                  onChange={(e) => setGrupo(e.target.value.slice(0, 60))}
-                  placeholder="preenchido automaticamente"
-                />
-                <p className="text-xs text-slate-500">
-                  Liga as parcelas desta mesma compra. É por ele que o app sabe quais lançamentos
-                  alterar quando você edita uma parcela. Vazio = a compra é tratada como uma parcela
-                  só.
-                </p>
-              </div>
-            )}
-            {editando && parcela && (
-              <p className="text-xs text-slate-500">
-                Esta é a parcela {parcela} de {nomeMes(competencia)}.
-                {valorTotalCompra(original) > 0 &&
-                  ` A compra inteira é de ${moeda(valorTotalCompra(original))}.`}
-              </p>
-            )}
-            <input type="hidden" value={parcelaNum} aria-hidden="true" />
-            <input type="hidden" value={parcelaTotal} aria-hidden="true" />
-            <input type="hidden" value={valorTotal} aria-hidden="true" />
-            <input type="hidden" value={totalDerivado} aria-hidden="true" />
-
-            <div className="space-y-1.5">
-              <Label htmlFor="l-tags">Tags (opcional)</Label>
-=======
-            <div className="space-y-1.5">
-              <Label htmlFor="l-tags">Tags (opcional)</Label>
               <Label htmlFor="l-desc">Descrição</Label>
               <Input
                 id="l-desc"
@@ -750,6 +613,55 @@ export function ModalLancamento({
                 {erros.data && <p className="text-xs font-medium text-red-600">{erros.data}</p>}
               </div>
             </div>
+
+            {/* CRIAÇÃO: campo único "Parcelas" — 1 (ou vazio) é à vista; acima de
+                1, o VALOR digitado é o TOTAL da compra e todas as parcelas nascem
+                ao salvar (pedido do dono, 08/12/2026). EDIÇÃO: os campos ficam
+                como leitura — quem parcelou usou o campo de cima. */}
+            {!editando ? (
+              <div className="space-y-1.5">
+                <Label htmlFor="l-parcelas">Parcelas</Label>
+                <Input
+                  id="l-parcelas"
+                  inputMode="numeric"
+                  value={parcelas}
+                  onChange={(e) => setParcelas(e.target.value.replace(/\D/g, ''))}
+                  placeholder="1"
+                  aria-invalid={Boolean(erros.parcelas)}
+                />
+                {erros.parcelas && (
+                  <p className="text-xs font-medium text-red-600">{erros.parcelas}</p>
+                )}
+                <p className="text-xs text-slate-500">
+                  {qtdParcelas > 1
+                    ? `Compra em ${qtdParcelas}× de ${moeda(valorDaParcela)}${
+                        competenciaDaUltima
+                          ? ` · última parcela em ${nomeMes(competenciaDaUltima)}`
+                          : ''
+                      }. O valor de cima é o TOTAL; o app gera os ${qtdParcelas} lançamentos ao salvar.`
+                    : 'Em quantas vezes: 1 é à vista. Acima de 1, o valor de cima vira o TOTAL da compra e as parcelas são geradas mês a mês.'}
+                </p>
+              </div>
+            ) : (
+              ((original?.parcela_num || 0) > 0 ||
+                (original?.parcela_total || 0) > 1 ||
+                grupo !== '') && (
+                <div className="space-y-1.5">
+                  <Label htmlFor="l-grupo">Código da compra</Label>
+                  <Input
+                    id="l-grupo"
+                    value={grupo}
+                    onChange={(e) => setGrupo(e.target.value.slice(0, 60))}
+                    placeholder="preenchido automaticamente"
+                  />
+                  <p className="text-xs text-slate-500">
+                    Liga as parcelas desta mesma compra. É por ele que o app sabe quais lançamentos
+                    alterar quando você edita uma parcela. Vazio = a compra é tratada como uma
+                    parcela só.
+                  </p>
+                </div>
+              )
+            )}
 
             <div className="space-y-1.5">
               <Label htmlFor="l-categoria">Categoria</Label>
@@ -817,170 +729,15 @@ export function ModalLancamento({
               </p>
             </div>
 
-            {/* CRIAÇÃO: campo único "Parcelas" — 1 (ou vazio) é à vista; acima de
-                1, o VALOR digitado é o TOTAL da compra e todas as parcelas nascem
-                ao salvar (pedido do dono, 08/12/2026). EDIÇÃO: os campos ficam
-                como leitura — quem parcelou usou o campo de cima. */}
-            {!editando ? (
-              <div className="space-y-1.5">
-                <Label htmlFor="l-parcelas">Parcelas</Label>
-                <Input
-                  id="l-parcelas"
-                  inputMode="numeric"
-                  value={parcelas}
-                  onChange={(e) => setParcelas(e.target.value.replace(/\D/g, ''))}
-                  placeholder="1"
-                  aria-invalid={Boolean(erros.parcelas)}
-                />
-                {erros.parcelas && (
-                  <p className="text-xs font-medium text-red-600">{erros.parcelas}</p>
-                )}
-                <p className="text-xs text-slate-500">
-                  {qtdParcelas > 1
-                    ? `Compra em ${qtdParcelas}× de ${moeda(valorDaParcela)}${
-                        competenciaDaUltima
-                          ? ` · última parcela em ${nomeMes(competenciaDaUltima)}`
-                          : ''
-                      }. O valor de cima é o TOTAL; o app gera os ${qtdParcelas} lançamentos ao salvar.`
-                    : 'Em quantas vezes: 1 é à vista. Acima de 1, o valor de cima vira o TOTAL da compra e as parcelas são geradas mês a mês.'}
-                </p>
-              </div>
-            ) : (
-              ((original?.parcela_num || 0) > 0 ||
-                (original?.parcela_total || 0) > 1 ||
-                grupo !== '') && (
-                <div className="space-y-1.5">
-                  <Label htmlFor="l-grupo">Código da compra</Label>
-                  <Input
-                    id="l-grupo"
-                    value={grupo}
-                    onChange={(e) => setGrupo(e.target.value.slice(0, 60))}
-                    placeholder="preenchido automaticamente"
-                  />
-                  <p className="text-xs text-slate-500">
-                    Liga as parcelas desta mesma compra. É por ele que o app sabe quais lançamentos
-                    alterar quando você edita uma parcela. Vazio = a compra é tratada como uma
-                    parcela só.
-                  </p>
-                </div>
-              )
-            )}
-            {/* Código da compra (só edição): é o que liga as parcelas e habilita o alcance. */}
-            {editando && (ehParcelada || grupo !== '') && (
-              <div className="space-y-1.5">
-                <Label htmlFor="l-grupo">Código da compra</Label>
-                <Input
-                  id="l-grupo"
-                  value={grupo}
-                  onChange={(e) => setGrupo(e.target.value.slice(0, 60))}
-                  placeholder="preenchido automaticamente"
-                />
-                <p className="text-xs text-slate-500">
-                  Liga as parcelas desta mesma compra. É por ele que o app sabe quais lançamentos
-                  alterar quando você edita uma parcela. Vazio = a compra é tratada como uma parcela
-                  só.
-                </p>
-              </div>
-            )}
-            {editando && parcela && (
+            {/* Em edição de parcela: reforço do que é a parcela e da compra inteira. */}
+            {editando && ehParcelada && (
               <p className="text-xs text-slate-500">
-                Esta é a parcela {parcela} de {nomeMes(competencia)}.
+                Esta é a parcela {original?.parcela_num || 1} de {original?.parcela_total} de{' '}
+                {nomeMes(competencia)}
                 {valorTotalCompra(original) > 0 &&
-                  ` A compra inteira é de ${moeda(valorTotalCompra(original))}.`}
+                  ` — a compra inteira é de ${moeda(valorTotalCompra(original))}.`}
               </p>
             )}
-            <div className="space-y-1.5">
-=======
-            {/* Código da compra (só edição): é o que liga as parcelas e habilita o alcance. */}
-            {editando && (ehParcelada || grupo !== '') && (
-              <div className="space-y-1.5">
-                <Label htmlFor="l-grupo">Código da compra</Label>
-                <Input
-                  id="l-grupo"
-                  value={grupo}
-                  onChange={(e) => setGrupo(e.target.value.slice(0, 60))}
-                  placeholder="preenchido automaticamente"
-                />
-                <p className="text-xs text-slate-500">
-                  Liga as parcelas desta mesma compra. É por ele que o app sabe quais lançamentos
-                  alterar quando você edita uma parcela. Vazio = a compra é tratada como uma parcela
-                  só.
-                </p>
-              </div>
-            )}
-            {editando && parcela && (
-              <p className="text-xs text-slate-500">
-                Esta é a parcela {parcela} de {nomeMes(competencia)}.
-                {valorTotalCompra(original) > 0 &&
-                  ` A compra inteira é de ${moeda(valorTotalCompra(original))}.`}
-              </p>
-            )}
-            <input type="hidden" value={parcelaNum} aria-hidden="true" />
-            <input type="hidden" value={parcelaTotal} aria-hidden="true" />
-            <input type="hidden" value={valorTotal} aria-hidden="true" />
-            <input type="hidden" value={totalDerivado} aria-hidden="true" />
-
-            <div className="space-y-1.5">
-              <Label htmlFor="l-tags">Tags (opcional)</Label>
-=======
-            {/* Código da compra (só edição): é o que liga as parcelas e habilita o alcance. */}
-            {editando && (ehParcelada || grupo !== '') && (
-              <div className="space-y-1.5">
-                <Label htmlFor="l-grupo">Código da compra</Label>
-                <Input
-                  id="l-grupo"
-                  value={grupo}
-                  onChange={(e) => setGrupo(e.target.value.slice(0, 60))}
-                  placeholder="preenchido automaticamente"
-                />
-                <p className="text-xs text-slate-500">
-                  Liga as parcelas desta mesma compra. É por ele que o app sabe quais lançamentos
-                  alterar quando você edita uma parcela. Vazio = a compra é tratada como uma parcela
-                  só.
-                </p>
-              </div>
-            )}
-            {editando && parcela && (
-              <p className="text-xs text-slate-500">
-                Esta é a parcela {parcela} de {nomeMes(competencia)}.
-                {valorTotalCompra(original) > 0 &&
-                  ` A compra inteira é de ${moeda(valorTotalCompra(original))}.`}
-              </p>
-            )}
-
-            <div className="space-y-1.5">
-              <Label htmlFor="l-tags">Tags (opcional)</Label>
-=======
-            <div className="space-y-1.5">
-=======
-            {/* Código da compra (só edição): é o que liga as parcelas e habilita o alcance. */}
-            {editando && (ehParcelada || grupo !== '') && (
-              <div className="space-y-1.5">
-                <Label htmlFor="l-grupo">Código da compra</Label>
-                <Input
-                  id="l-grupo"
-                  value={grupo}
-                  onChange={(e) => setGrupo(e.target.value.slice(0, 60))}
-                  placeholder="preenchido automaticamente"
-                />
-                <p className="text-xs text-slate-500">
-                  Liga as parcelas desta mesma compra. É por ele que o app sabe quais lançamentos
-                  alterar quando você edita uma parcela. Vazio = a compra é tratada como uma parcela
-                  só.
-                </p>
-              </div>
-            )}
-            {editando && parcela && (
-              <p className="text-xs text-slate-500">
-                Esta é a parcela {parcela} de {nomeMes(competencia)}.
-                {valorTotalCompra(original) > 0 &&
-                  ` A compra inteira é de ${moeda(valorTotalCompra(original))}.`}
-              </p>
-            )}
-            <input type="hidden" value={parcelaNum} aria-hidden="true" />
-            <input type="hidden" value={parcelaTotal} aria-hidden="true" />
-            <input type="hidden" value={valorTotal} aria-hidden="true" />
-            <input type="hidden" value={totalDerivado} aria-hidden="true" />
 
             <div className="space-y-1.5">
               <Label htmlFor="l-tags">Tags (opcional)</Label>

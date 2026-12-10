@@ -52,18 +52,28 @@ import {
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { LinhaLancamento } from '@/components/pecas'
-import { PilhaLancamentos } from '@/components/PilhaLancamentos'
+import { PilhaLancamentos, type ModoSoma } from '@/components/PilhaLancamentos'
 
 /** Qual número do Início foi clicado (cada um abre a lista que o forma). */
 type Painel =
-  | { tipo: 'renda' }
-  | { tipo: 'devolucoes' }
-  | { tipo: 'despesas' }
-  | { tipo: 'cartao' }
-  | { tipo: 'saldo' }
-  | { tipo: 'resultadoPago' }
-  | { tipo: 'aindaPosso' }
+  | 'saldo'
+  | 'renda'
+  | 'devolucoes'
+  | 'despesas'
+  | 'cartao'
+  | 'resultadoPago'
+  | 'aindaPosso'
   | { tipo: 'categoria'; natureza: 'despesa' | 'renda'; categoriaId: string }
+
+/** O que a pilha flutuante mostra para o painel clicado. */
+type PainelDados = {
+  lista: Lancamento[]
+  total: number
+  modo: ModoSoma
+  ajuste: number
+  titulo: string
+  legenda?: string
+}
 
 type Props = {
   dados: ReturnType<typeof useDados>
@@ -174,15 +184,39 @@ export default function Dashboard({ dados, mes, onMes, onEditar }: Props) {
 
   /* O que o painel flutuante mostra ao clicar num card: a lista que FORMA
      aquele número, com o total do próprio número (para fechar no rodapé). */
-  const painelDados = useMemo(() => {
-    const vazio = { lista: [] as Lancamento[], total: 0, modo: 'sem' as const, ajuste: 0 }
+  const painelDados = useMemo<PainelDados>(() => {
+    const vazio = {
+      lista: [] as Lancamento[],
+      total: 0,
+      modo: 'sem' as const,
+      ajuste: 0,
+      titulo: '',
+    }
     if (!painel) return vazio
     if (painel === 'renda')
-      return { lista: renda, total: totalRenda, modo: 'sem' as const, ajuste: 0 }
+      return {
+        lista: renda,
+        total: totalRenda,
+        modo: 'sem' as const,
+        ajuste: 0,
+        titulo: 'Renda do mês',
+      }
     if (painel === 'devolucoes')
-      return { lista: devolucoes, total: totalDevolucoes, modo: 'sem' as const, ajuste: 0 }
+      return {
+        lista: devolucoes,
+        total: totalDevolucoes,
+        modo: 'sem' as const,
+        ajuste: 0,
+        titulo: 'Devoluções e estornos',
+      }
     if (painel === 'despesas')
-      return { lista: despesas, total: totalDespesas, modo: 'sem' as const, ajuste: 0 }
+      return {
+        lista: despesas,
+        total: totalDespesas,
+        modo: 'sem' as const,
+        ajuste: 0,
+        titulo: 'Despesas do mês',
+      }
     if (painel === 'resultadoPago') {
       /* Resultado do mês só com os pagos: renda − despesas. A lista traz os
          dois lados e o rodapé soma com sinal, fechando com o número do card. */
@@ -194,6 +228,7 @@ export default function Dashboard({ dados, mes, onMes, onEditar }: Props) {
         total: resultadoPago,
         modo: 'com' as const,
         ajuste: 0,
+        titulo: 'Resultado pago do mês',
         legenda: `${daRenda.length} receita(s) paga(s) − ${daDespesa.length} despesa(s) paga(s)`,
       }
     }
@@ -203,6 +238,7 @@ export default function Dashboard({ dados, mes, onMes, onEditar }: Props) {
         total: realizadoTotal,
         modo: 'sem' as const,
         ajuste: 0,
+        titulo: 'Ainda posso gastar',
         legenda: `${moeda(realizadoTotal)} de ${moeda(limiteTotal)} · ainda posso gastar ${moeda(aindaPossoGastar)}`,
       }
     }
@@ -218,8 +254,30 @@ export default function Dashboard({ dados, mes, onMes, onEditar }: Props) {
         total: faturaAbertaTotal,
         modo: 'cartao' as const,
         ajuste: 0,
+        titulo: 'Cartão de crédito',
         legenda:
           'cartão de ' +
+          nomeMes(mes) +
+          ' · ' +
+          lista.length +
+          (lista.length === 1 ? ' lançamento' : ' lançamentos'),
+      }
+    }
+    if (typeof painel !== 'string' && painel.tipo === 'categoria') {
+      const lista = (painel.natureza === 'renda' ? renda : despesas).filter(
+        (l) => (l.categoria_id || 'sem') === painel.categoriaId,
+      )
+      const total = lista.reduce((s, l) => s + l.valor, 0)
+      const cat = categorias.find((c) => c.id === painel.categoriaId)
+      return {
+        lista,
+        total,
+        modo: 'sem' as const,
+        ajuste: 0,
+        titulo: cat ? cat.nome : 'Sem categoria',
+        legenda:
+          (painel.natureza === 'renda' ? 'renda' : 'despesas') +
+          ' de ' +
           nomeMes(mes) +
           ' · ' +
           lista.length +
@@ -234,6 +292,7 @@ export default function Dashboard({ dados, mes, onMes, onEditar }: Props) {
       total: saldoAtual,
       modo: 'com' as const,
       ajuste: contas.reduce((s, c) => s + (c.saldo_inicial || 0), 0),
+      titulo: 'Saldo atual',
       legenda:
         emConta.length +
         (emConta.length === 1 ? ' lançamento pago em conta' : ' lançamentos pagos em conta'),
@@ -246,12 +305,17 @@ export default function Dashboard({ dados, mes, onMes, onEditar }: Props) {
     cartoes,
     lancamentos,
     contas,
+    categorias,
     totalRenda,
     totalDespesas,
     totalDevolucoes,
     saldoAtual,
     mes,
     faturaAbertaTotal,
+    realizadoTotal,
+    limiteTotal,
+    aindaPossoGastar,
+    resultadoPago,
   ])
 
   return (

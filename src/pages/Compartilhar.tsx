@@ -404,7 +404,7 @@ export default function Compartilhar() {
                     </span>
                     <div className="min-w-0 flex-1">
                       <p className="break-words text-sm font-medium text-slate-900">
-                        {c.convidado_nome || c.convidado_email || c.email}
+                        {c.convidado_nome || c.convidado_email}
                       </p>
                       <p className="text-xs text-slate-500">
                         {c.status === 'pendente'
