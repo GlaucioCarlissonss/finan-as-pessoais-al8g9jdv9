@@ -38,8 +38,9 @@ import {
   type DadosLancamento,
   type Lancamento,
 } from '@/lib/dados'
-import { hoje, moeda, nomeMes, rotuloData, rotuloMesCurto } from '@/lib/format'
+import { hoje, moeda, nomeMes, rotuloData, rotuloMesCurto, somarMeses } from '@/lib/format'
 import { competenciaDaParcela, dataDaCompetencia, diaDoConsumo } from '@/lib/competencia'
+import { dividirCompra } from '@/lib/parcelamento'
 import {
   grupoDaParcela,
   escopoDoAlcance,
@@ -98,7 +99,7 @@ type Props = {
   nivel?: number
 }
 type Erros = Partial<
-  Record<'descricao' | 'valor' | 'data' | 'destino' | 'parcela' | 'mesFim', string>
+  Record<'descricao' | 'valor' | 'data' | 'destino' | 'parcela' | 'parcelas' | 'mesFim', string>
 >
 
 type Frequencia = Recorrente['frequencia']
@@ -138,6 +139,7 @@ export function ModalLancamento({
   const [parcelaNum, setParcelaNum] = useState('')
   const [parcelaTotal, setParcelaTotal] = useState('')
   const [valorTotal, setValorTotal] = useState('')
+  const [parcelas, setParcelas] = useState('') // NOVO: em quantas vezes (1 = à vista)
   const [grupo, setGrupo] = useState('')
   const [anexo, setAnexo] = useState<File | null>(null) // arquivo escolhido (novo)
   const [removerAnexo, setRemoverAnexo] = useState(false) // remove o arquivo salvo
@@ -189,6 +191,14 @@ export function ModalLancamento({
   const nTotal = Number(parcelaTotal) || 0
   const valorNum = numeroBr(valor) || 0
   const totalDerivado = nTotal > 1 && valorNum > 0 ? Math.round(valorNum * nTotal * 100) / 100 : 0
+  /* CRIAÇÃO: um campo só — em quantas vezes. 1 (ou vazio) = sem parcelamento,
+     e o valor digitado é o da parcela. Acima de 1, o valor digitado é o TOTAL
+     da compra e o app divide (pedido do dono, 08/12/2026). */
+  const qtdParcelas = editando ? 1 : Math.max(1, Math.floor(Number(parcelas) || 1))
+  const parcelando = !editando && qtdParcelas > 1
+  const valorDaParcela = parcelando ? Math.round((valorNum / qtdParcelas) * 100) / 100 : valorNum
+  const competenciaDaUltima =
+    parcelando && competencia ? deslocarMes(competencia.slice(0, 7), qtdParcelas - 1) : ''
 
   useEffect(() => {
     if (!aberto) return
@@ -233,6 +243,7 @@ export function ModalLancamento({
       setParcelaNum('')
       setParcelaTotal('')
       setValorTotal('')
+      setParcelas('')
       setGrupo('')
       setAnexo(null)
       setRemoverAnexo(false)
@@ -270,6 +281,8 @@ export function ModalLancamento({
       e.parcela = 'A parcela não pode ser maior que o total.'
     if (nNum > 0 !== nTotal > 0)
       e.parcela = 'Preencha a parcela e o total, ou deixe os dois vazios.'
+    if (parcelas.trim() !== '' && (!Number.isInteger(Number(parcelas)) || Number(parcelas) < 1))
+      e.parcelas = 'Informe um número de parcelas inteiro (1 ou mais).'
     if (mostrarJanela && mesInicioDaRepeticao && mesFim) {
       if (mesFim < mesInicioDaRepeticao) {
         e.mesFim = 'O mês de fim não pode ser anterior ao mês de início.'

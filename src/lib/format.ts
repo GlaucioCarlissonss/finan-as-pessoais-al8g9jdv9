@@ -115,6 +115,21 @@ export function dePocketDate(v: unknown): string {
   return d instanceof Date ? d.toISOString().slice(0, 10) : String(v).slice(0, 10)
 }
 
+/**
+ * Avança uma data ISO 'YYYY-MM-DD' em n meses, mantendo o dia do mês. Em mês
+ * mais curto (compra dia 31, fevereiro), o dia cai no último do mês — a parcela
+ * existe, não pula.
+ */
+export function somarMeses(iso: string, n: number): string {
+  if (!iso) return iso
+  const [y, m, d] = iso.split('-').map(Number)
+  if (!y || !m || !d) return iso
+  const alvo = new Date(y, m - 1 + n, 1)
+  const ultimoDia = new Date(alvo.getFullYear(), alvo.getMonth() + 1, 0).getDate()
+  const dia = Math.min(d, ultimoDia)
+  return `${alvo.getFullYear()}-${String(alvo.getMonth() + 1).padStart(2, '0')}-${String(dia).padStart(2, '0')}`
+}
+
 export function pct(v: number): string {
   if (!Number.isFinite(v)) return '—'
   return (v * 100).toFixed(0).replace('.', ',') + '%'
