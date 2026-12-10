@@ -249,10 +249,12 @@ export default function Recorrentes({
         <CardContent className="flex items-start gap-3 pt-6">
           <CalendarClock aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-emerald-600" />
           <p className="text-sm text-slate-600">
-            Todo dia às <strong>03:17 (UTC)</strong> o sistema gera os lançamentos dos modelos
-            ativos cuja data chegou, sempre <strong>dentro dos meses de início e fim</strong> de
-            cada modelo (inclusive nos dois; sem mês de fim, continua). Um modelo com início no
-            futuro fica parado até lá. Cada lançamento aparece em{' '}
+            <strong>Na hora em que você salva</strong> o modelo, o sistema já cria os lançamentos
+            que venceram — não é preciso esperar nada. Depois, todo dia às{' '}
+            <strong>03:17 (UTC)</strong>, a mesma rotina roda sozinha para os dias em que o app não
+            for aberto. Sempre <strong>dentro dos meses de início e fim</strong> de cada modelo
+            (inclusive nos dois; sem mês de fim, continua). Um modelo com início no futuro fica
+            parado até lá. Cada lançamento aparece em{' '}
             <span className="font-bold text-slate-800">Lançamentos</span> e nos dashboards,
             vinculado ao modelo pelo campo <code className="text-xs">recorrente_id</code>.
           </p>
