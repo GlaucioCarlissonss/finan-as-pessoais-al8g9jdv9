@@ -62,7 +62,18 @@ import {
 } from '@/components/ui/select'
 import { deslocarMes } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import { ArrowDown, ArrowUp, ChevronsUpDown, Pencil, Plus, Trash2 } from 'lucide-react'
+import {
+  ArrowDown,
+  ArrowUp,
+  ChevronsUpDown,
+  Download,
+  Pencil,
+  Plus,
+  Trash2,
+  Upload,
+} from 'lucide-react'
+import { baixarPlanilha, planilhaExportacao } from '@/lib/planilha'
+import { DialogoImportacao } from '@/components/DialogoImportacao'
 
 type Props = { dados: DadosApp; mes: string; onMes: (m: string) => void; podeEditar?: boolean }
 
@@ -536,6 +547,9 @@ export default function Lancamentos({ dados, mes, onMes, podeEditar = true }: Pr
   const [somenteMes, setSomenteMes] = useState(true)
   /* Detalhe empilhado (nível 2) por cima da lista desta tela. */
   const [detalhe, setDetalhe] = useState<Lancamento | null>(null)
+  /* Exportar/Importar (pedido do dono, 11/12/2026). */
+  const [importacao, setImportacao] = useState(false)
+  const [menuMobile, setMenuMobile] = useState(false)
 
   const filtrados = useMemo(() => {
     const termo = busca.trim().toLowerCase()
@@ -580,6 +594,12 @@ export default function Lancamentos({ dados, mes, onMes, podeEditar = true }: Pr
     setModal(true)
   }
 
+  /* EXPORTAR (pedido do dono, 11/12/2026): baixa TODOS os lançamentos do
+     usuário (não só os do filtro da tela) — a planilha é a cópia de segurança. */
+  function exportar() {
+    baixarPlanilha(planilhaExportacao(lancamentos, categorias, contas, cartoes))
+  }
+
   async function confirmarExcluir() {
     if (!excluir) return
     try {
@@ -600,12 +620,34 @@ export default function Lancamentos({ dados, mes, onMes, podeEditar = true }: Pr
       <div className="flex items-center justify-between gap-2">
         <h1 className="text-xl font-bold text-slate-900">Lançamentos</h1>
         {podeEditar && (
-          <Button
-            onClick={abrirNovo}
-            className="hidden bg-emerald-500 hover:bg-emerald-600 md:inline-flex"
-          >
-            <Plus aria-hidden="true" /> Novo lançamento
-          </Button>
+          <div className="flex items-center gap-2">
+            {/* Exportar/Importar: só no desktop (md+); no celular entram no
+                menu do FAB, onde há espaço para o rótulo completo. */}
+            <Button
+              variant="outline"
+              size="sm"
+              className="hidden md:inline-flex"
+              aria-label="Exportar lançamentos para planilha"
+              onClick={exportar}
+            >
+              <Download aria-hidden="true" /> Exportar
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              className="hidden md:inline-flex"
+              aria-label="Importar lançamentos de planilha"
+              onClick={() => setImportacao(true)}
+            >
+              <Upload aria-hidden="true" /> Importar
+            </Button>
+            <Button
+              onClick={abrirNovo}
+              className="hidden bg-emerald-500 hover:bg-emerald-600 md:inline-flex"
+            >
+              <Plus aria-hidden="true" /> Novo lançamento
+            </Button>
+          </div>
         )}
       </div>
 
@@ -794,7 +836,56 @@ export default function Lancamentos({ dados, mes, onMes, podeEditar = true }: Pr
         </CardContent>
       </Card>
 
-      {podeEditar && <FabNovo onClick={abrirNovo} />}
+      {/* Celular: menu flutuante com Novo / Exportar / Importar (pedido do
+          dono, 11/12/2026 — "no mobile também"). O FAB de novo continua
+          em pecas.tsx; este bloco só existe em telas pequenas. */}
+      {podeEditar && (
+        <div className="fixed bottom-20 right-4 z-30 flex flex-col items-end gap-2 md:hidden">
+          <div
+            className={cn(
+              'flex flex-col items-end gap-1 rounded-xl border border-slate-200 bg-white p-1 shadow-lg transition-all',
+              menuMobile ? 'scale-100 opacity-100' : 'pointer-events-none scale-95 opacity-0',
+            )}
+          >
+            <button
+              type="button"
+              className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-slate-700 hover:bg-slate-100"
+              onClick={() => {
+                setMenuMobile(false)
+                exportar()
+              }}
+            >
+              <Download aria-hidden="true" className="size-4" /> Exportar planilha
+            </button>
+            <button
+              type="button"
+              className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-slate-700 hover:bg-slate-100"
+              onClick={() => {
+                setMenuMobile(false)
+                setImportacao(true)
+              }}
+            >
+              <Upload aria-hidden="true" className="size-4" /> Importar planilha
+            </button>
+          </div>
+          <div className="flex gap-2">
+            <Button
+              size="icon"
+              className="size-14 rounded-full bg-white p-0 text-slate-600 shadow-lg hover:bg-slate-100"
+              aria-label="Exportar ou importar lançamentos"
+              aria-expanded={menuMobile}
+              onClick={() => setMenuMobile((v) => !v)}
+            >
+              {menuMobile ? (
+                <X aria-hidden="true" className="size-6" />
+              ) : (
+                <FileSpreadsheet aria-hidden="true" className="size-6" />
+              )}
+            </Button>
+            <FabNovo onClick={abrirNovo} />
+          </div>
+        </div>
+      )}
 
       {/* Nível 2: por cima da lista desta tela. */}
       <DetalheLancamento
