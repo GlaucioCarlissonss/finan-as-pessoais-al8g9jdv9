@@ -31,9 +31,14 @@ export type LinhaImportada = {
   anexo_url?: string
 }
 
-export type ResultadoLinha =
-  | { numero: number; ok: true; dados: LinhaImportada }
-  | { numero: number; ok: false; motivo: string }
+export type ResultadoLinha = {
+  numero: number
+  ok: boolean
+  /** Presente quando ok === false (motivo em PT-BR). */
+  motivo?: string
+  /** Presente quando ok === true (linha pronta para gravar). */
+  dados?: LinhaImportada
+}
 
 const TIPOS: Record<string, 'receita' | 'despesa'> = {
   receita: 'receita',

@@ -18,7 +18,12 @@
 import { useRef, useState } from 'react'
 import type { Cartao, Categoria, Conta, Lancamento } from '@/lib/dados'
 import { criar, criarLancamento } from '@/lib/dados'
-import { normalizarNome, validarPlanilha, type LinhaImportada } from '@/lib/planilhaImportacao'
+import {
+  normalizarNome,
+  validarPlanilha,
+  type LinhaImportada,
+  type ResultadoLinha,
+} from '@/lib/planilhaImportacao'
 import { baixarPlanilha, planilhaModelo } from '@/lib/planilha'
 import { Button } from '@/components/ui/button'
 import {
@@ -42,8 +47,6 @@ type Props = {
   onRecarregar: () => Promise<void>
 }
 
-type Resultado = { numero: number; ok: boolean; motivo: string; dados?: LinhaImportada }
-
 export function DialogoImportacao({
   aberto,
   onAberto,
@@ -53,7 +56,7 @@ export function DialogoImportacao({
   onRecarregar,
 }: Props) {
   const inputArquivo = useRef<HTMLInputElement>(null)
-  const [resultados, setResultados] = useState<Resultado[] | null>(null)
+  const [resultados, setResultados] = useState<ResultadoLinha[] | null>(null)
   const [lendo, setLendo] = useState(false)
   const [gravando, setGravando] = useState(false)
   const [erroLeitura, setErroLeitura] = useState('')

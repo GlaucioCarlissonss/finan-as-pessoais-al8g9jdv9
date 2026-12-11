@@ -67,10 +67,12 @@ import {
   ArrowUp,
   ChevronsUpDown,
   Download,
+  FileSpreadsheet,
   Pencil,
   Plus,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react'
 import { baixarPlanilha, planilhaExportacao } from '@/lib/planilha'
 import { DialogoImportacao } from '@/components/DialogoImportacao'
@@ -597,7 +599,10 @@ export default function Lancamentos({ dados, mes, onMes, podeEditar = true }: Pr
   /* EXPORTAR (pedido do dono, 11/12/2026): baixa TODOS os lançamentos do
      usuário (não só os do filtro da tela) — a planilha é a cópia de segurança. */
   function exportar() {
-    baixarPlanilha(planilhaExportacao(lancamentos, categorias, contas, cartoes))
+    baixarPlanilha(
+      planilhaExportacao(lancamentos, categorias, contas, cartoes),
+      'lancamentos-exportacao.xlsx',
+    )
   }
 
   async function confirmarExcluir() {
@@ -900,6 +905,15 @@ export default function Lancamentos({ dados, mes, onMes, podeEditar = true }: Pr
           setEditando(l)
           setModal(true)
         }}
+      />
+
+      <DialogoImportacao
+        aberto={importacao}
+        onAberto={setImportacao}
+        categorias={categorias}
+        contas={contas}
+        cartoes={cartoes}
+        onRecarregar={recarregar}
       />
 
       {/* Nível 3 (edição) — acima do detalhe quando os dois estão abertos. */}

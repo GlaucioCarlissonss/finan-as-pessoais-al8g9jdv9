@@ -150,6 +150,7 @@ export type DadosLancamento = {
   parcela_texto?: string
   valor_total_compra?: number
   grupo_parcela?: string
+  fonte?: string // 'whatsapp', 'importacao' etc. ('' / undefined = tela)
   anexo?: File | null // File = enviar arquivo; null = remover; undefined = não mexer
   anexo_url?: string // '' = remover a URL externa; undefined = não mexer
 }
