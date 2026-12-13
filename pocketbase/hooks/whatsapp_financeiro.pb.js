@@ -255,6 +255,39 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
     if (!t && msg.audioMessage) t = '[áudio: sem transcrição]'
     if (!t && msg.videoMessage) t = msg.videoMessage.caption || '[vídeo]'
     if (!t && msg.stickerMessage) t = '[figurinha]'
+    // CATÁLOGO / RESPOSTA INTERATIVA (12/12/2026): pedido do catálogo e resposta
+    // de lista/botão não chegavam aqui e a mensagem era descartada. Estes são
+    // os formatos do fluxo de registro.
+    if (!t && msg.orderMessage) {
+      var prods = msg.orderMessage.productItems || []
+      var nomesCat = []
+      for (var ip = 0; ip < prods.length; ip++) {
+        if (prods[ip] && prods[ip].productId) nomesCat.push(String(prods[ip].productId))
+      }
+      t = String(msg.orderMessage.orderText || msg.orderMessage.message || 'pedido do catalogo')
+    }
+    if (!t && msg.listResponseMessage) {
+      var lr = msg.listResponseMessage
+      t = String(lr.title || (lr.singleSelectReply && lr.singleSelectReply.selectedRowId) || '')
+    }
+    if (!t && msg.buttonsResponseMessage) {
+      t = String(
+        msg.buttonsResponseMessage.selectedDisplayText ||
+          msg.buttonsResponseMessage.selectedButtonId ||
+          '',
+      )
+    }
+    if (!t && msg.templateButtonReplyMessage) {
+      t = String(msg.templateButtonReplyMessage.selectedDisplayText || '')
+    }
+    if (!t && msg.interactiveResponseMessage) {
+      var ir = msg.interactiveResponseMessage
+      t = String(
+        (ir.nativeFlowResponseMessage && ir.nativeFlowResponseMessage.name) ||
+          (ir.body && ir.body.text) ||
+          '',
+      )
+    }
     return String(t || '')
   }
   // FUSO: o app roda em UTC. Às 22:56 em João Pessoa já é 01:56 UTC do dia
@@ -771,6 +804,37 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
     return e.json(200, { ok: true, ignorado: 'eco da nossa confirmacao' })
   }
 
+  // ---- CATÁLOGO (12/12/2026): o ÚNICO fluxo que o dono quer que responda ----
+  // Pedido feito pelo catálogo chega como orderMessage. O total vem em
+  // `totalAmount1000` (milésimos) e o texto em `message`/`text`. Aqui só
+  // CAPTURO: o rascunho é montado adiante, no mesmo formato do fluxo normal,
+  // e nada é gravado sem o *ok* dele. Sem total no payload não há valor — não
+  // invento: fica no log e o bot não responde.
+  var catalogo = null
+  if (msgCarregado && msgCarregado.orderMessage) {
+    var om = msgCarregado.orderMessage
+    var orderTxt = String(om.message || om.text || om.orderTitle || '').trim()
+    var totalMil = Number(om.totalAmount1000 || 0)
+    var valorCat = totalMil > 0 ? totalMil / 1000 : 0
+    if (orderTxt !== '' && valorCat > 0) {
+      catalogo = {
+        texto: orderTxt.replace(/\s+/g, ' ').slice(0, 140),
+        valor: Math.round(valorCat * 100) / 100,
+      }
+    } else {
+      registrar(
+        uid,
+        instancia,
+        tele,
+        orderTxt || '[catalogo]',
+        idMsg,
+        'ignorado',
+        'catalogo sem texto ou sem total',
+      )
+      return e.json(200, { ok: true, ignorado: 'catalogo_sem_total', respostas: 0 })
+    }
+  }
+
   var chaveExt = 'wa:' + idMsg
 
   var ja = $app.findRecordsByFilter(
@@ -800,6 +864,17 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
   var ehComandoDeRegistro = function (t) {
     return /^\s*(registre|registra|registrar|registrei|lan[cç]a|lan[cç]ar|lance|lan[cç]ou|anota|anote|anotar|gastei|gastou|paguei|pagou|comprei|comprou|recebi|recebeu|entrou|caiu|coloque|bota|adiciona)\b/i.test(
       String(t),
+    )
+  }
+  // PERGUNTA (12/12/2026): pedido do dono — "ele tem respondido a qualquer
+  // pergunta". Mensagem interrogativa nunca abre rascunho nem é lida como
+  // categoria, mesmo começando por verbo ("gastei quanto no mercado?").
+  var ehPergunta = function (t) {
+    var n = normalizar(t)
+    if (n === '') return false
+    if (/\?\s*$/.test(String(t))) return true
+    return /^(quanto|quantos|quantas|qual|quais|quando|onde|como|quem|por que|porque|pra que|sera que|tem como|voce sabe|me diz|me fala)\b/.test(
+      n,
     )
   }
   var ehOk = /^(ok|okay|sim|confirmo|autorizo|pode|isso|correto|beleza)$/i.test(txtLimpo)
@@ -949,6 +1024,56 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
     }
     out += ', ou *cancela* para descartar.'
     return out
+  }
+
+  // ---- CATÁLOGO: monta o rascunho para ele conferir ------------------------
+  if (catalogo && !pendente) {
+    var catCat = categoriaDe(uid, catalogo.texto, 'despesa')
+    var nomeCatCat = ''
+    if (catCat) {
+      try {
+        nomeCatCat = String($app.findRecordById('categorias_user', catCat).getString('nome'))
+      } catch (_) {
+        nomeCatCat = ''
+      }
+    }
+    var contaCat = contaDe(uid)
+    var nomeContaCat = ''
+    if (contaCat) {
+      try {
+        nomeContaCat = String($app.findRecordById('contas', contaCat).getString('nome'))
+      } catch (_) {
+        nomeContaCat = ''
+      }
+    }
+    var cartCat = cartaoDe(uid, catalogo.texto)
+    var drCat = {
+      v: catalogo.valor,
+      t: 'despesa',
+      d: dataDe('', dados.data && dados.data.messageTimestamp),
+      ds: catalogo.texto,
+      cg: catCat || '',
+      cgn: nomeCatCat,
+      ct: contaCat || '',
+      ctn: nomeContaCat,
+      cr: cartCat ? cartCat.id : '',
+      crn: cartCat ? cartCat.nome : '',
+    }
+    var completoCat = drCat.cg !== '' && drCat.ct !== ''
+    gravarRascunho(drCat, completoCat ? 'aguardando_ok' : 'rascunho', null)
+    // status 'recebido' e NÃO 'rascunho': a trilha não pode parecer um segundo
+    // rascunho aberto (o rascunho de verdade é o registro RASCUNHO:{json}).
+    registrar(uid, instancia, tele, catalogo.texto, idMsg, 'recebido', 'pedido do catalogo')
+    var envCat = numeroReal
+      ? responder(instancia, tele, textoRascunho(drCat, completoCat, uid))
+      : false
+    return e.json(200, {
+      ok: true,
+      etapa: completoCat ? 'aguardando_ok' : 'rascunho',
+      origem: 'catalogo',
+      rascunho: drCat,
+      respostas: envCat ? 1 : 0,
+    })
   }
 
   // ---- FATURA: pedido sem anexo -------------------------------------------
@@ -1428,15 +1553,19 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
   // honesta em uma linha. "não" sozinho fica de fora: pode ser resposta a
   // outra coisa e não merece um "não há nada pendente" na cara.
   if (!pendente && ehCancelar(txtLimpo) && normalizar(txtLimpo) !== 'nao') {
-    var txtSemNada = '🗑️ Não há nada pendente para cancelar.'
-    if (numeroReal) responder(instancia, tele, txtSemNada)
-    registrar(uid, instancia, tele, txtLimpo, idMsg, 'cancelado', 'cancelar sem rascunho')
-    return e.json(200, {
-      ok: true,
-      cancelado: false,
-      sem_rascunho: true,
-      resposta: txtSemNada,
-    })
+    // PORTÃO (12/12/2026): sem rascunho não há o que cancelar e o bot NÃO
+    // responde. Antes ele mandava "Não há nada pendente para cancelar" — e isso
+    // é o mesmo "responde a qualquer coisa" que o dono pediu para cortar.
+    registrar(
+      uid,
+      instancia,
+      tele,
+      txtLimpo,
+      idMsg,
+      'cancelado',
+      'cancelar sem rascunho (sem resposta)',
+    )
+    return e.json(200, { ok: true, cancelado: false, sem_rascunho: true, respostas: 0 })
   }
 
   // ---- RESPONDEU A PERGUNTA DA CATEGORIA -----------------------------------
@@ -1451,6 +1580,7 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
     if (
       drP &&
       txtLimpo !== '' &&
+      !ehPergunta(txtLimpo) &&
       valores(txtLimpo).length === 0 &&
       !ehComandoDeRegistro(txtLimpo) &&
       !ehConversa(txtLimpo)
@@ -1480,11 +1610,23 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
           trocou: trocou,
         })
       }
-      if (numeroReal) responder(instancia, tele, textoSemCategoria(drP, txtLimpo, uid))
+      // Não casou com categoria existente e não é comando: SILÊNCIO (12/12/2026).
+      // Antes ele respondia "Não achei a categoria X" — e "quanto gastei" caía
+      // aqui. O rascunho segue guardado; o log mostra o que foi dito.
+      registrar(
+        uid,
+        instancia,
+        tele,
+        txtLimpo,
+        idMsg,
+        'ignorado',
+        'texto fora do fluxo, rascunho mantido',
+      )
       return e.json(200, {
         ok: true,
         etapa: 'categoria_nao_encontrada',
         dito: txtLimpo.slice(0, 40),
+        respostas: 0,
       })
     }
   }
@@ -1494,17 +1636,11 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
   if (ehAudio) {
     var transcrito = transcrever(idMsg, instancia, String(k.remoteJid || ''))
     if (!transcrito) {
-      if (numeroReal) {
-        responder(
-          instancia,
-          tele,
-          '🎤 Recebi seu áudio mas não consegui transcrever agora.\n\n' +
-            'Tenta de novo em instantes ou me manda por escrito:\n' +
-            '• _registre 105 do botijão no cartão Itaú_\n' +
-            '• _padaria 32,50_',
-        )
-      }
-      return e.json(200, { ok: true, ignorado: 'audio_sem_transcricao' })
+      // PORTÃO (12/12/2026): áudio que não vira texto NÃO recebe resposta — o
+      // número é pessoal e o bot não pode "puxar conversa" com áudio qualquer.
+      // Só fica no log.
+      registrar(uid, instancia, tele, '[audio]', idMsg, 'ignorado', 'audio sem transcricao')
+      return e.json(200, { ok: true, ignorado: 'audio_sem_transcricao', respostas: 0 })
     }
     texto = transcrito
     txtLimpo = String(texto).trim()
@@ -1530,8 +1666,28 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
       txtLimpo = semVocativo
     }
   }
+  // PERGUNTA NÃO É REGISTRO (12/12/2026). "gastei quanto no mercado?" começa com
+  // verbo de registro e abria rascunho; agora não abre nada e não responde.
+  if (ehPergunta(txtLimpo)) {
+    if (!pendente) {
+      registrar(uid, instancia, tele, txtLimpo, idMsg, 'ignorado', 'pergunta, sem registro')
+      return e.json(200, { ok: true, ignorado: 'pergunta', respostas: 0 })
+    }
+    registrar(uid, instancia, tele, txtLimpo, idMsg, 'ignorado', 'pergunta com rascunho aberto')
+    return e.json(200, { ok: true, ignorado: 'pergunta_com_rascunho', respostas: 0 })
+  }
   if (!pendente && !ehComando) {
-    return e.json(200, { ok: true, ignorado: 'sem_gatilho', texto: txtLimpo.slice(0, 40) })
+    // PORTÃO PRINCIPAL (12/12/2026): mensagem que não é do catálogo, nem comando
+    // de registro, nem resposta a rascunho aberto -> SILÊNCIO TOTAL. Sem menu,
+    // sem "não entendi", sem aviso. Só fica no log (entradas_whatsapp
+    // status=ignorado) para eu poder mostrar depois o que passou sem resposta.
+    registrar(uid, instancia, tele, txtLimpo, idMsg, 'ignorado', 'fora do fluxo de registro')
+    return e.json(200, {
+      ok: true,
+      ignorado: 'sem_gatilho',
+      texto: txtLimpo.slice(0, 40),
+      respostas: 0,
+    })
   }
   // Lançamento novo com rascunho aberto: o antigo é substituído, e ele é AVISADO.
   var avisoSubstituiu = ''
