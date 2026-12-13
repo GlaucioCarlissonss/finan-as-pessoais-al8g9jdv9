@@ -577,8 +577,8 @@ export default function Lancamentos({ dados, mes, onMes, podeEditar = true }: Pr
      resumoPeriodo(), a mesma função do Início e do Dashboard Financeiro.
      `filtrados` já está restrito ao mês escolhido na própria tela. */
   const resumo = useMemo(() => resumoPeriodo(filtrados), [filtrados])
-  const totalRec = resumo.pagos.renda
-  const totalDesp = resumo.pagos.despesas
+  const totalRec = resumo.todos.renda
+  const totalDesp = resumo.todos.despesas
   /* DEFEITO MEDIDO E CORRIGIDO (09/12/2026, revisão da DONA): esta tela somava
      `totalRec - totalDesp` na mão e ESQUECIA as devoluções. Em dez/2026 dava
      −R$ 6.987,63 (10.000 − 16.987,63) em vez de −R$ 1.640,41
@@ -586,10 +586,11 @@ export default function Lancamentos({ dados, mes, onMes, podeEditar = true }: Pr
      `resumo.todos.resultado`, que já soma as devoluções. Agora as duas leem o
      MESMO campo — só muda o filtro (`pagos` aqui, `todos` lá). Não existe mais
      conta feita à mão nesta tela. */
-  const totalDev = resumo.pagos.devolucoes
-  const saldoRealizado = resumo.pagos.resultado
-  const criterio = rotuloCriterio('pagos', resumo)
+  const totalDev = resumo.todos.devolucoes
+  const saldoRealizado = resumo.todos.resultado
+  const criterio = rotuloCriterio('todos', resumo)
   const efeitoPrevisto = resumo.previstos.efeito
+  const saldoPago = resumo.pagos.resultado
   function abrirNovo() {
     if (!podeEditar) return
     setEditando(null)
@@ -658,16 +659,16 @@ export default function Lancamentos({ dados, mes, onMes, podeEditar = true }: Pr
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Kpi
-          titulo="Receitas recebidas"
+          titulo="Receitas (renda)"
           valor={moeda(totalRec)}
           destaque="verde"
-          sub="só as pagas"
+          sub="pagos + previstos"
         />
         <Kpi
-          titulo="Despesas pagas"
+          titulo="Despesas"
           valor={moeda(totalDesp)}
           destaque="vermelho"
-          sub="só as pagas"
+          sub="pagos + previstos"
         />
         {/* Devoluções ficam à vista: sem esta coluna o número do saldo não se
             explica na tela e o erro de 08/12 voltou a passar batido. */}
@@ -685,8 +686,8 @@ export default function Lancamentos({ dados, mes, onMes, podeEditar = true }: Pr
         />
       </div>
       <p className="rounded-lg border border-sky-100 bg-sky-50 px-3 py-2 text-xs text-sky-900">
-        Esta tela conta <strong>apenas lançamentos pagos</strong>. O Início conta o mês inteiro,
-        pagos e previstos — por isso o número de lá é diferente do daqui.
+        Esta tela conta o <strong>mês inteiro</strong> (pagos e previstos), igual ao Início e ao
+        Dashboard Financeiro: <strong>um número só</strong> em toda a aplicação.
         <span className="mt-1 block tabular-nums">
           Renda {moeda(totalRec)} − despesas {moeda(totalDesp)} + devoluções {moeda(totalDev)} ={' '}
           <strong>{moeda(saldoRealizado)}</strong>
@@ -698,9 +699,12 @@ export default function Lancamentos({ dados, mes, onMes, podeEditar = true }: Pr
         {previstos.length > 0 && (
           <>
             {' '}
-            Fora desta conta: <strong>{previstos.length}</strong>{' '}
-            {previstos.length === 1 ? 'previsto' : 'previstos'} ({moeda(efeitoPrevisto)} no
-            resultado).
+            <span className="mt-1 block">
+              Inclui <strong>{previstos.length}</strong>{' '}
+              {previstos.length === 1 ? 'lançamento previsto' : 'lançamentos previstos'} (efeito de{' '}
+              {moeda(efeitoPrevisto)} no resultado). Só os pagos, o resultado seria{' '}
+              <strong>{moeda(saldoPago)}</strong>.
+            </span>
           </>
         )}
       </p>

@@ -501,7 +501,7 @@ export default function DashboardFinanceiro() {
       >
         {moeda(grid.resultadoPago)}
       </button>{' '}
-      — é o número que a tela de Lançamentos mostra.
+      — só para conferência: as telas todas mostram o mês inteiro.
       {grid.devolucoes > 0 && (
         <>
           {' '}
