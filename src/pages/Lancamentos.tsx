@@ -22,6 +22,14 @@
    detalhe (nível 3). Fechar volta um nível, nunca para a tela inicial.
    Os botões de editar/excluir de cada linha continuam existindo e fazem o que
    faziam antes (não são mais o único caminho para o detalhe).
+
+   CORREÇÃO DE 13/12/2026 (tela em BRANCO): `listaSelecionada`,
+   `doDestinoEmAberto` e `rotuloDestino` liam `filtrados` ANTES de ele ser
+   declarado (const, TDZ) — ReferenceError e a árvore do React desmontava:
+   <div id="root"> vazio, 17 caracteres no body. Não aparecia no build porque
+   build verde não executa a página. Os três blocos desceram para depois de
+   `filtrados`. Na mesma revisão foram declarados `saldoRealizado`, `criterio`
+   e `efeitoPrevisto`, que os cards usavam e nunca existiam.
 */
 import { useMemo, useState } from 'react'
 import { type DadosApp } from '@/hooks/useDados'
@@ -621,21 +629,6 @@ export default function Lancamentos({ dados, mes, onMes, podeEditar = true }: Pr
       return novo
     })
   }
-  const listaSelecionada = useMemo(
-    () => filtrados.filter((l) => selecionados.has(l.id)),
-    [filtrados, selecionados],
-  )
-  /* TODOS deste cartão/conta: o filtro de destino da tela, com o mesmo recorte
-     de mês, e só o que ainda está em aberto. */
-  const doDestinoEmAberto = useMemo(() => filtrados.filter((l) => !l.pago), [filtrados])
-  const rotuloDestino = useMemo(() => {
-    if (destino === 'todos') return ''
-    if (destino.startsWith('cartao:')) {
-      const c = cartoes.find((x) => x.id === destino.slice(7))
-      return c ? c.nome + (c.final ? ` · ${c.final}` : '') : 'cartão'
-    }
-    return contas.find((x) => x.id === destino.slice(6))?.nome || 'conta'
-  }, [destino, cartoes, contas])
 
   /* CONFIRMAÇÃO com quantidade e valor; nada é gravado antes do "Marcar". */
   async function aplicarLote() {
@@ -654,6 +647,9 @@ export default function Lancamentos({ dados, mes, onMes, podeEditar = true }: Pr
     await recarregar()
   }
 
+  /* ORDEM OBRIGATÓRIA: `filtrados` PRIMEIRO. Todo bloco abaixo que filtre
+     `filtrados` tem de vir depois daqui — foi a inversão disso que deixou a
+     tela em branco (13/12/2026). */
   const filtrados = useMemo(() => {
     const termo = busca.trim().toLowerCase()
     return lancamentos.filter((l) => {
@@ -669,6 +665,22 @@ export default function Lancamentos({ dados, mes, onMes, podeEditar = true }: Pr
       return true
     })
   }, [lancamentos, busca, tipo, categoria, destino, mes, somenteMes])
+
+  const listaSelecionada = useMemo(
+    () => filtrados.filter((l) => selecionados.has(l.id)),
+    [filtrados, selecionados],
+  )
+  /* TODOS deste cartão/conta: o filtro de destino da tela, com o mesmo recorte
+     de mês, e só o que ainda está em aberto. */
+  const doDestinoEmAberto = useMemo(() => filtrados.filter((l) => !l.pago), [filtrados])
+  const rotuloDestino = useMemo(() => {
+    if (destino === 'todos') return ''
+    if (destino.startsWith('cartao:')) {
+      const c = cartoes.find((x) => x.id === destino.slice(7))
+      return c ? c.nome + (c.final ? ` · ${c.final}` : '') : 'cartão'
+    }
+    return contas.find((x) => x.id === destino.slice(6))?.nome || 'conta'
+  }, [destino, cartoes, contas])
 
   const efetivados = filtrados.filter((l) => l.pago)
   const previstos = filtrados.filter((l) => !l.pago)
@@ -690,6 +702,16 @@ export default function Lancamentos({ dados, mes, onMes, podeEditar = true }: Pr
      MESMO campo — só muda o filtro (`pagos` aqui, `todos` lá). Não existe mais
      conta feita à mão nesta tela. */
   const saldoPago = resumo.pagos.resultado
+  /* NÚMERO PRINCIPAL: o mês INTEIRO (pagos + previstos), igual ao Início e ao
+     Dashboard Financeiro — um número só em toda a aplicação (08/12/2026).
+     `saldoPago` fica na frase de apoio, para quem quer ver só o efetivado.
+     Faltavam estas três declarações: `saldoRealizado`, `criterio` e
+     `efeitoPrevisto` eram USADAS nos cards e no texto abaixo deles e nunca
+     definidas — o mesmo defeito que derrubava a tela inteira (13/12/2026). */
+  const saldoRealizado = resumo.todos.resultado
+  const criterio = rotuloCriterio('todos', resumo)
+  const efeitoPrevisto = resumo.previstos.efeito
+
   function abrirNovo() {
     if (!podeEditar) return
     setEditando(null)
