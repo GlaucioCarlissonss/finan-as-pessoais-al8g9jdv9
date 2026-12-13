@@ -1,6 +1,18 @@
 /* Estorno, desconto e crédito de fatura NÃO são receita, mas ENTRAM no resultado
  * como abatimento da despesa.
  *
+ * VITRINE (ordem do dono, 13/12/2026, literal): "não queria ter essas
+ * informações de devoluções, não serve de nada. O que serve são os valores do
+ * que tem a pagar e do que tem a receber." O abatimento continua na CONTA
+ * (resultado líquido e fatura líquida, regra de 12/12) mas não é mais um número
+ * na tela: ele entra DENTRO de Despesas, que passa a ser exibida LÍQUIDA
+ * (despesas − créditos) por `despesasLiquidas()`. Assim a fórmula mostrada —
+ * "renda − despesas = resultado" — é verdadeira em toda tela.
+ *
+ * O que não muda: `totaisDoPeriodo()` segue somando as três naturezas e
+ * `resultado` continua `renda − despesas + devoluções`; a fatura do cartão
+ * continua líquida.
+ *
  * Histórico medido na conta do dono:
  *  - 08/12/2026: o card "Receitas" de dez/2026 mostrava R$ 15.347,22, mas só
  *    R$ 10.000,00 era salário. Os outros R$ 5.347,22 eram créditos da própria
@@ -178,8 +190,8 @@ export function rotuloCriterio(filtro: FiltroPago, r: ResumoPeriodo): string {
   if (filtro === 'pagos') {
     if (r.previstos.quantidade === 0) return 'Considera apenas lançamentos pagos · nada previsto'
     const fora =
-      r.previstos.despesas > 0
-        ? `${moeda(r.previstos.despesas)} em despesas`
+      despesasLiquidas(r.previstos) > 0
+        ? `${moeda(despesasLiquidas(r.previstos))} em despesas`
         : moeda(Math.abs(r.previstos.efeito))
     return (
       'Considera apenas lançamentos pagos · ' +
@@ -192,8 +204,8 @@ export function rotuloCriterio(filtro: FiltroPago, r: ResumoPeriodo): string {
   }
   if (r.previstos.quantidade === 0) return 'Inclui todos os lançamentos do período (todos pagos)'
   const valor =
-    r.previstos.despesas > 0
-      ? `${moeda(r.previstos.despesas)} em despesas`
+    despesasLiquidas(r.previstos) > 0
+      ? `${moeda(despesasLiquidas(r.previstos))} em despesas`
       : moeda(Math.abs(r.previstos.efeito))
   return (
     'Inclui ' +
@@ -205,18 +217,19 @@ export function rotuloCriterio(filtro: FiltroPago, r: ResumoPeriodo): string {
   )
 }
 
-/** Texto fixo da conta, igual em toda tela que mostra o resultado. */
-export const FORMULA_RESULTADO = 'renda − despesas + devoluções = resultado'
-
 /**
- * Nota das devoluções: elas abatem a despesa e ENTRAM no resultado (ordem do
- * dono, 12/12/2026). Repetida onde o número aparece para a conta ficar
- * explicada na própria tela.
+ * Despesas LÍQUIDAS: a saída já com os créditos de fatura abatidos.
+ *
+ * É o número que as telas mostram hoje (13/12/2026): o card "Despesas" vale
+ * `despesas − devoluções`, e é por isso que `renda − despesas = resultado`
+ * fecha com o resultado líquido sem precisar exibir o abatimento.
  */
-export function notaDevolucoes(valor: number): string {
-  if (valor <= 0) return 'Sem devoluções ou estornos no período.'
-  return `${moeda(valor)} em devoluções e estornos — já abatidas no resultado (abatimento da fatura, não é receita).`
+export function despesasLiquidas(t: { despesas: number; devolucoes: number }): number {
+  return Math.round((t.despesas - t.devolucoes) * 100) / 100
 }
+
+/** Texto fixo da conta, igual em toda tela que mostra o resultado. */
+export const FORMULA_RESULTADO = 'renda − despesas = resultado'
 
 /** Separa uma lista nas três naturezas (útil para cards e sanfonas). */
 export function separarPorNatureza(lancamentos: Lancamento[]): {

@@ -394,7 +394,6 @@ function LinhaTotal({
 }
 
 const corRenda = () => 'text-emerald-700'
-const corDevolucao = () => 'text-teal-700'
 const corDespesa = () => 'text-rose-700'
 const corSaldo = (v: number) =>
   v > 0 ? 'text-emerald-700' : v < 0 ? 'text-rose-700' : 'text-slate-600'
@@ -417,8 +416,8 @@ export function TabelaAnual({
           (14 colunas não cabem em 390 px); no desktop cabe sem rolagem. */}
       <table className="w-full min-w-[720px] table-fixed border-collapse text-sm md:min-w-0">
         <caption className="sr-only">
-          Renda, devoluções, despesas e resultado de {ano} por fonte e por mês. Cada célula abre o
-          detalhamento do mês de {ano}.
+          Renda, despesas e resultado de {ano} por fonte e por mês. Cada célula abre o detalhamento
+          do mês de {ano}.
         </caption>
         <colgroup>
           <col style={{ width: '15%' }} />
@@ -453,13 +452,6 @@ export function TabelaAnual({
           onAbrirLancamento={onAbrirLancamento}
         />
         <SecaoAnual
-          titulo="Devoluções e estornos por fonte"
-          fontes={anual.fontesDevolucoes}
-          natureza="devolucao"
-          onCelula={onCelula}
-          onAbrirLancamento={onAbrirLancamento}
-        />
-        <SecaoAnual
           titulo="Despesas por fonte"
           fontes={anual.fontesDespesas}
           natureza="despesa"
@@ -469,34 +461,19 @@ export function TabelaAnual({
 
         <tbody className="border-t-2 border-slate-300">
           <LinhaTotal
-            titulo="Total de renda"
-            valores={anual.rendaMes}
-            total={anual.renda}
-            cor={corRenda}
-            destaque="bg-emerald-50"
-            natureza="renda"
-            onCelula={onCelula}
-          />
-          <LinhaTotal
-            titulo="Total de devoluções"
-            valores={anual.devolucoesMes}
-            total={anual.devolucoes}
-            cor={corDevolucao}
-            destaque="bg-teal-50"
-            natureza="devolucao"
-            onCelula={onCelula}
-          />
-          <LinhaTotal
             titulo="Total de despesas"
-            valores={anual.despesasMes}
-            total={anual.despesas}
+            /* DESPESA LÍQUIDA (13/12/2026): o crédito de fatura abate a despesa do
+               mês, igual ao card mensal. Assim `renda − despesas = resultado` vale
+               em cada coluna da matriz. */
+            valores={anual.despesasMes.map((v, i) => v - anual.devolucoesMes[i])}
+            total={anual.despesas - anual.devolucoes}
             cor={corDespesa}
             destaque="bg-rose-50"
             natureza="despesa"
             onCelula={onCelula}
           />
           <LinhaTotal
-            titulo="Resultado (renda − despesas + devoluções)"
+            titulo="Resultado (renda − despesas)"
             valores={anual.saldoMes}
             total={anual.saldo}
             cor={corSaldo}

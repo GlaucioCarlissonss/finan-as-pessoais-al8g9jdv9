@@ -2,16 +2,16 @@
    (matriz tipo planilha, uma coluna por mês), com realtime, filtros e os quatro
    estados.
 
-   REGRA DE DINHEIRO (ordem do dono, 12/12/2026, que revoga a de 09/12):
-   - estorno/desconto de fatura NÃO é receita (o crédito abate dívida de cartão);
-   - mas ENTRA no resultado como abatimento da despesa: a conta é LÍQUIDA,
-     renda − despesas + devoluções. Em dez/2026: 25.902,00 − 22.487,63 +
-     5.347,22 = R$ 8.761,59 (antes, bruto, dava 3.414,37).
+   REGRA DE DINHEIRO (dono, 12/12/2026, mantida): a conta é LÍQUIDA — o crédito
+   de fatura abate a despesa. Desde 13/12/2026 ele não aparece como número: entra
+   dentro de "Despesas" (`despesasLiquidas()`), e a conta escrita na tela passa a
+   ser renda − despesas = resultado. Em dez/2026: 27.852,00 − 15.190,41 =
+   R$ 12.661,59 (bruta 20.537,63 menos 5.347,22 de créditos).
    Quem soma é resumoPeriodo(), em `@/lib/ajustes`; esta tela só exibe.
 
    SANFONA DE DESPESAS POR FONTE: no CARTÃO o total é líquido (despesas −
-   devoluções do mesmo cartão no mês) e a lista traz os créditos abatendo; na
-   CONTA é bruto. A sanfona "Devoluções e estornos por cartão" continua bruta.
+   créditos do mesmo cartão no mês) e a lista traz os créditos abatendo; na
+   CONTA é bruto. A soma das fontes fecha com o card de Despesas.
 
    RÓTULO DO CRITÉRIO: aqui é o mês INTEIRO (pagos + previstos) e a tela diz
    isso, mostrando também o resultado "só pagos" para ninguém achar que um dos
@@ -36,7 +36,7 @@ import { useToast } from '@/hooks/use-toast'
 import { useFinanceiroGrid } from '@/hooks/useFinanceiroGrid'
 import type { GrupoFonte, Visao } from '@/types/financeiro'
 import { moeda, rotuloMes } from '@/lib/format'
-import { ehCreditoDeFatura } from '@/lib/ajustes'
+import { ehCreditoDeFatura, despesasLiquidas } from '@/lib/ajustes'
 import { Kpi } from '@/components/pecas'
 import { ItemFonte } from '@/components/ItemFonte'
 import { TabelaAnual, MatrizSkeleton, type CelulaAnual } from '@/components/TabelaAnual'
@@ -67,7 +67,7 @@ type Catalogo = {
 const CATALOGO_VAZIO: Catalogo = { categorias: [], contas: [], cartoes: [], lancamentos: [] }
 
 /** Natureza de um número nesta tela. */
-type NaturezaCard = 'renda' | 'devolucoes' | 'despesas' | 'resultado' | 'saldo'
+type NaturezaCard = 'renda' | 'despesas' | 'resultado' | 'saldo'
 
 /** Chave da fonte de um lançamento — a mesma do hook do grid. */
 function fonteDe(l: Lancamento): string {
@@ -78,7 +78,6 @@ function fonteDe(l: Lancamento): string {
 
 function daNatureza(l: Lancamento, n: NaturezaCard): boolean {
   if (n === 'despesas') return l.tipo === 'despesa'
-  if (n === 'devolucoes') return ehCreditoDeFatura(l)
   if (n === 'renda') return l.tipo === 'receita' && !ehCreditoDeFatura(l)
   return true
 }
@@ -160,9 +159,9 @@ export default function DashboardFinanceiro() {
   const vazioAnual = grid.estadoAnual === 'vazio'
 
   const renda = anual ? grid.anual.renda : grid.renda
-  const devolucoes = anual ? grid.anual.devolucoes : grid.devolucoes
-  const despesas = anual ? grid.anual.despesas : grid.despesas
-  /* Resultado = renda − despesas + devoluções (ordem do dono, 12/12/2026). */
+  /* Despesa LÍQUIDA (13/12/2026): já com o crédito de fatura abatido. É o que
+     faz `renda − despesas = resultado` fechar sem exibir a devolução. */
+  const despesas = anual ? despesasLiquidas(grid.anual) : grid.despesas
   const resultado = anual ? grid.anual.saldo : grid.resultadoMes
 
   /* Listas-base: do mês ou do ano inteiro, conforme a visão. */
@@ -170,7 +169,6 @@ export default function DashboardFinanceiro() {
     anual ? l.data.slice(0, 4) === grid.ano : l.data.slice(0, 7) === grid.mes,
   )
   const listaRenda = noPeriodo.filter((l) => daNatureza(l, 'renda'))
-  const listaDevolucoes = noPeriodo.filter((l) => daNatureza(l, 'devolucoes'))
   const listaDespesas = noPeriodo.filter((l) => daNatureza(l, 'despesas'))
   const listaPagos = noPeriodo.filter((l) => l.pago)
   const rotuloEscopo = anual ? `Ano ${grid.ano}` : rotuloMes(grid.mes)
@@ -178,20 +176,21 @@ export default function DashboardFinanceiro() {
   const tituloDe = (n: NaturezaCard) =>
     ({
       renda: 'Renda',
-      devolucoes: 'Devoluções e estornos',
       despesas: 'Despesas',
       resultado: 'Resultado',
       saldo: 'Resultado',
     })[n]
 
+  /* A lista de despesas inclui a linha de crédito que abate (modo 'cartao'),
+     senão o rodapé diria que não fecha com o card — que agora é LÍQUIDO. */
+  const listaCreditos = noPeriodo.filter((l) => ehCreditoDeFatura(l))
+
   const listaDe = (n: NaturezaCard) =>
     n === 'renda'
       ? listaRenda
-      : n === 'devolucoes'
-        ? listaDevolucoes
-        : n === 'despesas'
-          ? listaDespesas
-          : [...listaRenda, ...listaDespesas]
+      : n === 'despesas'
+        ? [...listaDespesas, ...listaCreditos]
+        : [...listaRenda, ...listaDespesas]
 
   /* Abre a LISTA de uma natureza (nível 1 = a lista que forma o número). */
   function abrirLista(n: NaturezaCard, escopo = rotuloEscopo) {
@@ -201,26 +200,19 @@ export default function DashboardFinanceiro() {
       titulo: `${tituloDe(n)} · ${escopo}`,
       subtitulo: `${lista.length} lançamento(s)`,
       lista,
-      total:
-        n === 'renda'
-          ? renda
-          : n === 'devolucoes'
-            ? devolucoes
-            : n === 'despesas'
-              ? despesas
-              : resultado,
-      modo: n === 'renda' || n === 'devolucoes' || n === 'despesas' ? 'sem' : 'com',
+      total: n === 'renda' ? renda : n === 'despesas' ? despesas : resultado,
+      modo: n === 'renda' ? 'sem' : n === 'despesas' ? 'cartao' : 'com',
     })
   }
 
-  /* Abre a COMPOSIÇÃO do resultado (renda − despesas + devoluções), com cada
+  /* Abre a COMPOSIÇÃO do resultado (renda − despesas = resultado), com cada
      parcela levando à lista dela no nível 2. "Resultado" não é soma de uma
      lista. */
   function abrirResultado(escopo = rotuloEscopo) {
     setAlvo({
       tipo: 'composicao',
       titulo: `Resultado de ${escopo}`,
-      subtitulo: 'renda − despesas + devoluções',
+      subtitulo: 'renda − despesas = resultado',
       itens: [
         {
           rotulo: 'Renda',
@@ -229,35 +221,26 @@ export default function DashboardFinanceiro() {
           total: renda,
           lista: listaRenda,
           modo: 'sem',
-          nota: `${listaRenda.length} lançamento(s) · não inclui estorno nem desconto`,
+          nota: `${listaRenda.length} lançamento(s)`,
         },
         {
           rotulo: 'Despesas',
           valor: `− ${moeda(despesas)}`,
           cor: 'despesa',
           total: -despesas,
-          lista: listaDespesas,
-          modo: 'com',
-          nota: `${listaDespesas.length} lançamento(s)`,
-        },
-        {
-          rotulo: 'Devoluções e estornos',
-          valor: `+ ${moeda(devolucoes)}`,
-          cor: 'receita',
-          total: devolucoes,
-          lista: listaDevolucoes,
-          modo: 'sem',
-          nota: `${listaDevolucoes.length} crédito(s) de fatura · abatem a despesa do cartão`,
+          lista: [...listaDespesas, ...listaCreditos],
+          modo: 'cartao',
+          nota: `${listaDespesas.length} saída(s), já sem o abatimento da fatura`,
         },
         {
           rotulo: 'Resultado',
-          valor: moeda(renda - despesas + devolucoes),
-          cor: renda - despesas + devolucoes >= 0 ? 'receita' : 'despesa',
-          nota: 'renda − despesas + devoluções',
+          valor: moeda(renda - despesas),
+          cor: renda - despesas >= 0 ? 'receita' : 'despesa',
+          nota: 'renda − despesas = resultado',
         },
       ],
       rodape:
-        'Resultado = renda − despesas + devoluções (ordem do dono, 12/12/2026). Estorno e desconto de fatura não são receita: abatem a despesa que geraram, e o que aparece é o valor final a pagar.',
+        'Resultado = renda − despesas. O crédito de fatura (estorno/desconto) já vem abatido dentro de Despesas: o número é o valor final a pagar.',
     })
   }
 
@@ -279,7 +262,7 @@ export default function DashboardFinanceiro() {
       tipo: 'lista',
       titulo: `${g.nome} · ${rotuloEscopo}`,
       subtitulo: ehCartao
-        ? `despesas e devoluções · ${lista.length} item(ns) · líquido`
+        ? `despesas e créditos · ${lista.length} item(ns) · líquido`
         : `${tipo === 'receita' ? 'créditos' : 'lançamentos'} · ${lista.length} item(ns)`,
       lista,
       total: g.total,
@@ -296,21 +279,14 @@ export default function DashboardFinanceiro() {
     const daFonte = c.fonteId ? doMes.filter((l) => fonteDe(l) === c.fonteId) : doMes
 
     const nat: NaturezaCard =
-      c.natureza === 'devolucao'
-        ? 'devolucoes'
-        : c.natureza === 'despesa'
-          ? 'despesas'
-          : c.natureza === 'saldo'
-            ? 'resultado'
-            : 'renda'
+      c.natureza === 'despesa' ? 'despesas' : c.natureza === 'saldo' ? 'resultado' : 'renda'
 
     const somar = (ls: Lancamento[]) => ls.reduce((s, l) => s + l.valor, 0)
     const rendaF = c.natureza === 'saldo' ? daFonte.filter((l) => daNatureza(l, 'renda')) : []
     const despesaF = c.natureza === 'saldo' ? daFonte.filter((l) => daNatureza(l, 'despesas')) : []
-    /* A célula de resultado é líquida: o painel leva também as devoluções do
-       recorte, senão mostraria renda − despesas e não fecharia com a célula. */
-    const devolucaoF =
-      c.natureza === 'saldo' ? daFonte.filter((l) => daNatureza(l, 'devolucoes')) : []
+    /* A célula de resultado é líquida: o painel leva também os créditos do
+       recorte, senão a lista não fecharia com o número da célula. */
+    const devolucaoF = daFonte.filter((l) => ehCreditoDeFatura(l))
     const lista =
       nat === 'resultado'
         ? [...rendaF, ...despesaF, ...devolucaoF]
@@ -321,7 +297,7 @@ export default function DashboardFinanceiro() {
       setAlvo({
         tipo: 'composicao',
         titulo: `${nome}Resultado de ${escopo}`,
-        subtitulo: 'renda − despesas + devoluções',
+        subtitulo: 'renda − despesas = resultado',
         itens: [
           {
             rotulo: 'Renda',
@@ -334,27 +310,18 @@ export default function DashboardFinanceiro() {
           },
           {
             rotulo: 'Despesas',
-            valor: `− ${moeda(somar(despesaF))}`,
+            valor: `− ${moeda(somar(despesaF) - somar(devolucaoF))}`,
             cor: 'despesa',
-            total: -somar(despesaF),
-            lista: despesaF,
-            modo: 'com',
-            nota: `${despesaF.length} lançamento(s)`,
-          },
-          {
-            rotulo: 'Devoluções e estornos',
-            valor: `+ ${moeda(somar(devolucaoF))}`,
-            cor: 'receita',
-            total: somar(devolucaoF),
-            lista: devolucaoF,
-            modo: 'sem',
-            nota: `${devolucaoF.length} crédito(s) de fatura · abatem a despesa`,
+            total: -(somar(despesaF) - somar(devolucaoF)),
+            lista: [...despesaF, ...devolucaoF],
+            modo: 'cartao',
+            nota: `${despesaF.length} saída(s), já sem o abatimento da fatura`,
           },
           {
             rotulo: 'Resultado',
             valor: moeda(c.valor),
             cor: c.valor >= 0 ? 'receita' : 'despesa',
-            nota: 'renda − despesas + devoluções (o número da célula)',
+            nota: 'renda − despesas = resultado (o número da célula)',
           },
         ],
         rodape: `${escopo}${c.fonteId ? ` · ${c.fonteNome}` : ''}. Toque numa linha para abrir a lista.`,
@@ -386,14 +353,6 @@ export default function DashboardFinanceiro() {
             onClick={() => abrirLista('renda')}
           />
           <KpiAberto
-            titulo="Devoluções e estornos"
-            valor={moeda(devolucoes)}
-            destaque="neutro"
-            sub="abatem a despesa do cartão"
-            rotuloAbrir={`Ver os estornos e descontos de fatura de ${rotuloEscopo}`}
-            onClick={() => abrirLista('devolucoes')}
-          />
-          <KpiAberto
             titulo="Despesas"
             valor={moeda(despesas)}
             destaque="vermelho"
@@ -405,7 +364,7 @@ export default function DashboardFinanceiro() {
             titulo="Resultado"
             valor={moeda(resultado)}
             destaque={resultado >= 0 ? 'verde' : 'vermelho'}
-            sub={anual ? 'renda − despesas + devoluções' : grid.criterio}
+            sub={anual ? 'renda − despesas = resultado' : grid.criterio}
             rotuloAbrir={`Ver como se forma o resultado de ${rotuloEscopo}`}
             onClick={() => abrirResultado()}
           />
@@ -413,12 +372,6 @@ export default function DashboardFinanceiro() {
       ) : (
         <>
           <Kpi titulo="Renda" valor={moeda(renda)} destaque="verde" />
-          <Kpi
-            titulo="Devoluções e estornos"
-            valor={moeda(devolucoes)}
-            destaque="neutro"
-            sub="abatem a despesa do cartão"
-          />
           <Kpi
             titulo="Despesas"
             valor={moeda(despesas)}
@@ -429,7 +382,7 @@ export default function DashboardFinanceiro() {
             titulo="Resultado"
             valor={moeda(resultado)}
             destaque={resultado >= 0 ? 'verde' : 'vermelho'}
-            sub={anual ? 'renda − despesas + devoluções' : grid.criterio}
+            sub={anual ? 'renda − despesas = resultado' : grid.criterio}
           />
         </>
       )}
@@ -449,7 +402,7 @@ export default function DashboardFinanceiro() {
           setAlvo({
             tipo: 'composicao',
             titulo: `Resultado só dos pagos · ${rotuloMes(grid.mes)}`,
-            subtitulo: 'renda − despesas + devoluções, contando apenas lançamentos pagos',
+            subtitulo: 'renda − despesas = resultado, contando apenas lançamentos pagos',
             itens: [
               {
                 rotulo: 'Renda recebida',
@@ -466,31 +419,26 @@ export default function DashboardFinanceiro() {
               },
               {
                 rotulo: 'Despesas pagas',
-                valor: `− ${moeda(listaPagos.filter((l) => daNatureza(l, 'despesas')).reduce((s, l) => s + l.valor, 0))}`,
+                valor: `− ${moeda(listaPagos.filter((l) => daNatureza(l, 'despesas')).reduce((s, l) => s + l.valor, 0) - listaPagos.filter((l) => ehCreditoDeFatura(l)).reduce((s, l) => s + l.valor, 0))}`,
                 cor: 'despesa',
-                total: -listaPagos
-                  .filter((l) => daNatureza(l, 'despesas'))
-                  .reduce((s, l) => s + l.valor, 0),
-                lista: listaPagos.filter((l) => daNatureza(l, 'despesas')),
-                modo: 'com',
-                nota: `${listaPagos.filter((l) => daNatureza(l, 'despesas')).length} despesa(s) paga(s)`,
-              },
-              {
-                rotulo: 'Devoluções e estornos (pagos)',
-                valor: `+ ${moeda(listaPagos.filter((l) => daNatureza(l, 'devolucoes')).reduce((s, l) => s + l.valor, 0))}`,
-                cor: 'receita',
-                total: listaPagos
-                  .filter((l) => daNatureza(l, 'devolucoes'))
-                  .reduce((s, l) => s + l.valor, 0),
-                lista: listaPagos.filter((l) => daNatureza(l, 'devolucoes')),
-                modo: 'sem',
-                nota: `${listaPagos.filter((l) => daNatureza(l, 'devolucoes')).length} crédito(s) de fatura pago(s) · abatem a despesa`,
+                total: -(
+                  listaPagos
+                    .filter((l) => daNatureza(l, 'despesas'))
+                    .reduce((s, l) => s + l.valor, 0) -
+                  listaPagos.filter((l) => ehCreditoDeFatura(l)).reduce((s, l) => s + l.valor, 0)
+                ),
+                lista: [
+                  ...listaPagos.filter((l) => daNatureza(l, 'despesas')),
+                  ...listaPagos.filter((l) => ehCreditoDeFatura(l)),
+                ],
+                modo: 'cartao',
+                nota: `${listaPagos.filter((l) => daNatureza(l, 'despesas')).length} saída(s), já sem o abatimento da fatura`,
               },
               {
                 rotulo: 'Resultado pago',
                 valor: moeda(grid.resultadoPago),
                 cor: grid.resultadoPago >= 0 ? 'receita' : 'despesa',
-                nota: 'renda recebida − despesas pagas + devoluções pagas',
+                nota: 'renda recebida − despesas pagas',
               },
             ],
             rodape: 'É o número que a tela de Lançamentos mostra. Previstos ficam de fora.',
@@ -502,13 +450,6 @@ export default function DashboardFinanceiro() {
         {moeda(grid.resultadoPago)}
       </button>{' '}
       — só para conferência: as telas todas mostram o mês inteiro.
-      {grid.devolucoes > 0 && (
-        <>
-          {' '}
-          As devoluções e estornos (<strong>{moeda(grid.devolucoes)}</strong>) já abatem a despesa
-          do cartão: entram no resultado, e o que aparece é o valor final a pagar.
-        </>
-      )}
     </p>
   )
 
@@ -568,8 +509,8 @@ export default function DashboardFinanceiro() {
             <Inbox aria-hidden="true" className="size-10 text-slate-300" />
             <p className="text-base font-semibold text-slate-700">Nenhum lançamento encontrado</p>
             <p className="max-w-sm text-sm text-slate-500">
-              Não há renda, devoluções ou despesas em {grid.ano}. Registre um lançamento nas telas
-              existentes e ele aparece aqui automaticamente.
+              Não há renda ou despesas em {grid.ano}. Registre um lançamento nas telas existentes e
+              ele aparece aqui automaticamente.
             </p>
           </Card>
         ) : (
@@ -603,8 +544,8 @@ export default function DashboardFinanceiro() {
           <Inbox aria-hidden="true" className="size-10 text-slate-300" />
           <p className="text-base font-semibold text-slate-700">Nenhum lançamento encontrado</p>
           <p className="max-w-sm text-sm text-slate-500">
-            Não há renda, devoluções ou despesas em {rotuloMes(grid.mes)}. Registre um lançamento
-            nas telas existentes e ele aparece aqui automaticamente.
+            Não há renda ou despesas em {rotuloMes(grid.mes)}. Registre um lançamento nas telas
+            existentes e ele aparece aqui automaticamente.
           </p>
         </Card>
       ) : (
@@ -637,15 +578,6 @@ export default function DashboardFinanceiro() {
                   grupos={grid.fontesRenda}
                   tipo="receita"
                   vazio="Nenhuma renda neste mês."
-                  onAbrirFonte={abrirFonte}
-                  onAbrirLancamento={(id) => setAlvo({ tipo: 'lancamento', id })}
-                />
-                <Secao
-                  titulo="Devoluções e estornos por cartão"
-                  grupos={grid.fontesDevolucoes}
-                  tipo="receita"
-                  vazio="Nenhum crédito de fatura neste mês."
-                  nota="Crédito de fatura (estorno, desconto, cancelamento). Não é receita, mas abate a despesa: entra no resultado como abatimento, e o que aparece é o valor final a pagar."
                   onAbrirFonte={abrirFonte}
                   onAbrirLancamento={(id) => setAlvo({ tipo: 'lancamento', id })}
                 />

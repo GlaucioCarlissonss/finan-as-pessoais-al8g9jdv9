@@ -2,15 +2,16 @@
    Carrega os dados do usuário, assina realtime de lancamentos_user e agrega
    por fonte dentro do mês escolhido.
 
-   REGRA DE DINHEIRO (ordem do dono, 12/12/2026, que revoga a de 09/12): o
-   resultado é LÍQUIDO — renda − despesas + devoluções. As devoluções não são
-   receita, mas abatem a despesa: é o valor final a pagar. Em dez/2026:
-   25.902,00 − 22.487,63 + 5.347,22 = R$ 8.761,59 (antes: 3.414,37).
+   REGRA DE DINHEIRO (dono, 12/12/2026, mantida): a conta é LÍQUIDA — o crédito
+   de fatura abate a despesa. Desde 13/12/2026 ele não é mais um número na tela:
+   entra dentro de "Despesas" (`despesasLiquidas()`) e a conta escrita passa a
+   ser renda − despesas = resultado. Em dez/2026, todos os lançamentos:
+   27.852,00 − 15.190,41 = R$ 12.661,59 (bruta 20.537,63 menos 5.347,22).
 
-   SANFONA DE DESPESAS: a fonte CARTÃO mostra LÍQUIDA (despesas − devoluções do
+   SANFONA DE DESPESAS: a fonte CARTÃO mostra LÍQUIDA (despesas − créditos do
    mesmo cartão no mês), porque a fatura se paga líquida; a fonte CONTA segue
-   bruta (não há crédito de fatura em conta). A sanfona "Devoluções e estornos
-   por cartão" continua BRUTA — é a lista do que abateu.
+   bruta (não há crédito de fatura em conta). A lista da sanfona continua com a
+   linha de crédito, para a soma das linhas fechar com o total do grupo.
 
    FONTE (defeito de 09/12/2026): as sanfonas agrupavam por `conta_id` e todas as
    linhas de cartão também carregam a conta padrão — 26 devoluções de 6 cartões
@@ -22,7 +23,7 @@ import { listar, listarLancamentos, urlAnexo, type Conta, type Lancamento } from
 import { dePocketDate, mesAtual } from '@/lib/format'
 import { nomeDestino } from '@/components/pecas'
 import { nomeDoCartao } from '@/lib/fatura'
-import { ehCreditoDeFatura, resumoPeriodo, rotuloCriterio } from '@/lib/ajustes'
+import { ehCreditoDeFatura, resumoPeriodo, rotuloCriterio, despesasLiquidas } from '@/lib/ajustes'
 import type { Categoria, Cartao } from '@/lib/dados'
 import type {
   EstadoGrid,
@@ -200,10 +201,13 @@ export function useFinanceiroGrid(): EstadoGrid {
     () => devolucoesDoMes.reduce((s, l) => s + l.valor, 0),
     [devolucoesDoMes],
   )
-  const totalDespesas = useMemo(
+  const totalDespesasBruto = useMemo(
     () => despesasDoMes.reduce((s, l) => s + l.valor, 0),
     [despesasDoMes],
   )
+  /* Despesa LÍQUIDA (13/12/2026): o crédito de fatura já abatido. É o número
+     que a tela mostra, para `renda − despesas = resultado` fechar. */
+  const totalDespesas = Math.round((totalDespesasBruto - totalDevolucoes) * 100) / 100
 
   /* Critério do número (ordem do dono, 08/12/2026): este dashboard conta TODOS
      os lançamentos do mês, pagos e previstos, e diz isso na tela. O RESULTADO

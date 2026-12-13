@@ -2,11 +2,13 @@
    cards com ícones coloridos, donuts de despesas/renda por categoria
    e blocos de apoio (lançamentos recentes, orçamentos, "ainda posso gastar").
 
-   REGRA DE DINHEIRO (ordem do dono, 12/12/2026, que revoga a de 09/12):
-   - estorno/desconto de fatura NÃO é receita (é abatimento de dívida de cartão);
-   - mas ENTRA no resultado: a conta é LÍQUIDA, renda − despesas + devoluções.
-     Em dez/2026: 25.902,00 − 22.487,63 + 5.347,22 = R$ 8.761,59 (antes, bruto,
-     dava 3.414,37). O que interessa ao dono é o valor final a pagar.
+   REGRA DE DINHEIRO (dono, 12/12/2026, mantida): a conta é LÍQUIDA —
+   estorno/desconto de fatura não é receita, mas abate a despesa.
+   O que mudou em 13/12/2026 foi só a VITRINE: a devolução deixou de ser um
+   número na tela e entra DENTRO de "Despesas" (`despesasLiquidas()`), para a
+   conta que o dono lê ser verdadeira: renda − despesas = resultado.
+   Em dez/2026: 27.852,00 − 15.190,41 = R$ 12.661,59 (despesa bruta 20.537,63
+   menos 5.347,22 de créditos de fatura).
    Quem soma é resumoPeriodo(), em `@/lib/ajustes` — a mesma função de
    Lançamentos, Dashboard Financeiro e Relatórios.
 
@@ -23,7 +25,13 @@ import { useDados, saldoTotal } from '@/hooks/useDados'
 import { deslocarMes, moeda, nomeMes, rotuloMesCurto, semaforo } from '@/lib/format'
 import { faturaDoMes, lancamentosDaFatura } from '@/lib/fatura'
 import { diaDoConsumo } from '@/lib/competencia'
-import { resumoPeriodo, rotuloCriterio, separarPorNatureza, ehCreditoDeFatura } from '@/lib/ajustes'
+import {
+  resumoPeriodo,
+  rotuloCriterio,
+  separarPorNatureza,
+  ehCreditoDeFatura,
+  despesasLiquidas,
+} from '@/lib/ajustes'
 import type { Lancamento } from '@/lib/dados'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -47,7 +55,6 @@ import {
   ChevronRight,
   CreditCard,
   Scale,
-  Undo2,
   Wallet,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -58,7 +65,6 @@ import { PilhaLancamentos, type ModoSoma } from '@/components/PilhaLancamentos'
 type Painel =
   | 'saldo'
   | 'renda'
-  | 'devolucoes'
   | 'despesas'
   | 'cartao'
   | 'resultadoPago'
@@ -95,7 +101,7 @@ export default function Dashboard({ dados, mes, onMes, onEditar }: Props) {
 
   const doMes = useMemo(() => lancamentos.filter((l) => l.data.startsWith(mes)), [lancamentos, mes])
 
-  /* Três naturezas: renda, devoluções/estornos (crédito de fatura) e despesas. */
+  /* Três naturezas: renda, crédito de fatura (que abate a despesa) e despesas. */
   const naturezas = useMemo(() => separarPorNatureza(doMes), [doMes])
   const renda = naturezas.renda
   const despesas = naturezas.despesas
@@ -103,8 +109,10 @@ export default function Dashboard({ dados, mes, onMes, onEditar }: Props) {
 
   const resumo = useMemo(() => resumoPeriodo(lancamentos, mes, mes), [lancamentos, mes])
   const totalRenda = resumo.todos.renda
-  const totalDespesas = resumo.todos.despesas
-  const totalDevolucoes = resumo.todos.devolucoes
+  /* Despesas LÍQUIDAS (13/12/2026): o crédito de fatura abate a despesa e o
+     card mostra o valor final. É o que faz `renda − despesas = resultado`
+     fechar sem exibir o abatimento como número à parte. */
+  const totalDespesas = despesasLiquidas(resumo.todos)
   const resultadoMes = resumo.todos.resultado
   const resultadoPago = resumo.pagos.resultado
   const criterioMes = rotuloCriterio('todos', resumo)
@@ -132,23 +140,22 @@ export default function Dashboard({ dados, mes, onMes, onEditar }: Props) {
     [faturasDoMes],
   )
 
+  /* Donut LÍQUIDO: cada categoria desconta o crédito de fatura que caiu nela
+     (hoje os créditos vêm sem categoria, então abatem a fatia "Sem categoria").
+     Assim a soma das fatias fecha com o card de Despesas. */
   const despesasPorCategoria = useMemo(
     () =>
       porCategoria(
         despesas,
-        'despesa',
+        devolucoes,
         (id) => categorias.find((c) => c.id === id)?.nome || 'Sem categoria',
       ),
-    [despesas, categorias],
+    [despesas, devolucoes, categorias],
   )
 
   const rendaPorCategoria = useMemo(
     () =>
-      porCategoria(
-        renda,
-        'receita',
-        (id) => categorias.find((c) => c.id === id)?.nome || 'Sem categoria',
-      ),
+      porCategoria(renda, [], (id) => categorias.find((c) => c.id === id)?.nome || 'Sem categoria'),
     [renda, categorias],
   )
 
@@ -201,25 +208,19 @@ export default function Dashboard({ dados, mes, onMes, onEditar }: Props) {
         ajuste: 0,
         titulo: 'Renda do mês',
       }
-    if (painel === 'devolucoes')
-      return {
-        lista: devolucoes,
-        total: totalDevolucoes,
-        modo: 'sem' as const,
-        ajuste: 0,
-        titulo: 'Devoluções e estornos',
-      }
     if (painel === 'despesas')
       return {
-        lista: despesas,
+        lista: [...despesas, ...devolucoes],
         total: totalDespesas,
-        modo: 'sem' as const,
+        modo: 'cartao' as const,
         ajuste: 0,
         titulo: 'Despesas do mês',
+        legenda: `${despesas.length} saída(s) · ${moeda(totalDespesas)} já sem o abatimento da fatura`,
       }
     if (painel === 'resultadoPago') {
-      /* Resultado do mês só com os pagos: renda − despesas + devoluções. A lista
-         traz os três lados e o rodapé soma com sinal, fechando com o número. */
+      /* Resultado do mês só com os pagos: renda − despesas (o crédito da fatura
+         entra abatendo a despesa). A lista traz os três lados e o rodapé soma
+         com sinal, fechando com o número. */
       const pagos = doMes.filter((l) => l.pago)
       const daRenda = pagos.filter((l) => l.tipo === 'receita' && !ehCreditoDeFatura(l))
       const daDespesa = pagos.filter((l) => l.tipo === 'despesa')
@@ -230,7 +231,7 @@ export default function Dashboard({ dados, mes, onMes, onEditar }: Props) {
         modo: 'com' as const,
         ajuste: 0,
         titulo: 'Resultado pago do mês',
-        legenda: `${daRenda.length} receita(s) paga(s) − ${daDespesa.length} despesa(s) paga(s) + ${daDevolucao.length} devolução(ões)`,
+        legenda: `${daRenda.length} receita(s) paga(s) − ${daDespesa.length} despesa(s) paga(s)`,
       }
     }
     if (painel === 'aindaPosso') {
@@ -302,14 +303,12 @@ export default function Dashboard({ dados, mes, onMes, onEditar }: Props) {
     painel,
     renda,
     despesas,
-    devolucoes,
     cartoes,
     lancamentos,
     contas,
     categorias,
     totalRenda,
     totalDespesas,
-    totalDevolucoes,
     saldoAtual,
     mes,
     faturaAbertaTotal,
@@ -467,40 +466,42 @@ export default function Dashboard({ dados, mes, onMes, onEditar }: Props) {
               {moeda(resultadoMes)}
             </p>
             <p className="mt-0.5 text-xs leading-tight text-slate-500">
-              renda − despesas + devoluções
+              renda − despesas = resultado
             </p>
           </button>
         </Card>
       </div>
 
-      {/* Devoluções do mês + resultado.
-          Estorno/desconto de fatura abate dívida: entra nesta linha, nunca em
-          Receitas, e NÃO soma no resultado (regra do dono, 09/12/2026). */}
+      {/* Resultado do mês: renda − despesas = resultado.
+          O crédito de fatura (estorno/desconto) NÃO aparece como número — ordem
+          do dono, 13/12/2026: "o que serve são os valores do que tem a pagar e
+          do que tem a receber". Ele já vem abatido dentro de Despesas, então a
+          conta escrita na tela é verdadeira. */}
       <Card>
         <CardContent className="space-y-3 p-4">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-2">
-              <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-teal-100">
-                <Undo2 aria-hidden="true" className="size-5 text-teal-600" />
+              <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-slate-200">
+                <Scale aria-hidden="true" className="size-5 text-slate-700" />
               </span>
               <div>
-                <p className="text-sm font-semibold text-slate-900">Devoluções e estornos</p>
+                <p className="text-sm font-semibold text-slate-900">Resultado do mês</p>
                 <p className="text-xs text-slate-500">
-                  Créditos da fatura (estornos e descontos). Não são receita, mas abatem a dívida do
-                  cartão: entram no resultado.
+                  Renda menos despesas. As despesas já vêm com o abatimento da fatura do cartão.
                 </p>
               </div>
             </div>
             <button
               type="button"
-              onClick={() => setPainel('devolucoes')}
-              className="shrink-0 rounded-lg px-2 py-1 text-sm font-bold tabular-nums text-teal-700 hover:bg-teal-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              aria-label="Ver a lista das devoluções e estornos do mês"
+              onClick={() => setPainel('despesas')}
+              aria-label="Ver as despesas do mês"
+              aria-haspopup="dialog"
+              className="shrink-0 rounded-lg px-2 py-1 text-sm font-bold tabular-nums text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-              {moeda(totalDevolucoes)}
+              {moeda(totalDespesas)}
             </button>
           </div>
-          <dl className="grid grid-cols-2 gap-x-3 gap-y-2 border-t border-slate-100 pt-3 text-sm sm:grid-cols-4">
+          <dl className="grid grid-cols-2 gap-x-3 gap-y-2 border-t border-slate-100 pt-3 text-sm sm:grid-cols-3">
             <div>
               <dt className="text-xs text-slate-500">Renda</dt>
               <dd className="font-semibold tabular-nums text-emerald-700">{moeda(totalRenda)}</dd>
@@ -508,10 +509,6 @@ export default function Dashboard({ dados, mes, onMes, onEditar }: Props) {
             <div>
               <dt className="text-xs text-slate-500">Despesas</dt>
               <dd className="font-semibold tabular-nums text-rose-600">− {moeda(totalDespesas)}</dd>
-            </div>
-            <div>
-              <dt className="text-xs text-slate-500">Devoluções (abatimento)</dt>
-              <dd className="font-semibold tabular-nums text-teal-700">{moeda(totalDevolucoes)}</dd>
             </div>
             <div>
               <dt className="text-xs text-slate-500">Resultado do mês</dt>
@@ -527,7 +524,7 @@ export default function Dashboard({ dados, mes, onMes, onEditar }: Props) {
             </div>
           </dl>
           <div className="space-y-1 border-t border-slate-100 pt-3 text-xs text-slate-500">
-            <p>renda − despesas + devoluções = resultado</p>
+            <p>renda − despesas = resultado</p>
             <p>
               <strong className="font-semibold text-slate-600">Só lançamentos pagos:</strong>{' '}
               <button
@@ -540,13 +537,7 @@ export default function Dashboard({ dados, mes, onMes, onEditar }: Props) {
                 {moeda(resultadoPago)}
               </button>{' '}
               · {rotuloCriterio('pagos', resumo)}
-            </p>{' '}
-            {devolucoes.length > 0 && (
-              <p>
-                {devolucoes.length} crédito(s) da fatura em {nomeMes(mes)} — já abatidos no
-                resultado do mês.
-              </p>
-            )}
+            </p>
           </div>
         </CardContent>
       </Card>
@@ -681,23 +672,27 @@ type Fatia = { id: string; nome: string; valor: number; cor: string }
 
 function porCategoria(
   lista: Lancamento[],
-  _tipo: 'receita' | 'despesa',
+  creditos: Lancamento[],
   nomeDe: (id: string) => string,
 ): Fatia[] {
   const mapa = new Map<string, Fatia>()
-  for (const l of lista) {
+  const somar = (l: Lancamento, sinal: number) => {
     const chave = l.categoria_id || 'sem'
     const atual = mapa.get(chave)
-    if (atual) atual.valor += l.valor
+    if (atual) atual.valor += sinal * l.valor
     else {
       mapa.set(chave, {
         id: chave,
         nome: nomeDe(l.categoria_id),
-        valor: l.valor,
+        valor: sinal * l.valor,
         cor: corDaCategoria(chave),
       })
     }
   }
+  for (const l of lista) somar(l, 1)
+  /* O crédito de fatura abate a categoria em que caiu; hoje ele vem sem
+     categoria, então abate a fatia "Sem categoria". */
+  for (const l of creditos) somar(l, -1)
   return [...mapa.values()].sort((a, b) => b.valor - a.valor)
 }
 

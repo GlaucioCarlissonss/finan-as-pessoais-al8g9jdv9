@@ -17,8 +17,8 @@
  *
  * FONTE CARTÃO LÍQUIDA (ordem do dono, 12/12/2026): na sanfona de DESPESAS o
  * cartão mostra o VALOR FINAL A PAGAR. A lista traz as despesas e, junto delas,
- * as devoluções do MESMO cartão no mês como linha de crédito ("− R$ 4.802,60"
- * em verde). Assim a soma das linhas fecha com o total do grupo, e o cabeçalho
+ * os créditos do MESMO cartão no mês como linha de crédito ("− R$ 4.802,60" em
+ * verde). Assim a soma das linhas fecha com o total do grupo, e o cabeçalho
  * mostra a conta ("12.895,69 − 4.802,60 de devoluções"). Fonte conta não tem
  * crédito de fatura: segue bruta.
  */
@@ -85,11 +85,6 @@ export function ItemFonte({ grupo, tipo, onAbrirValor, onAbrirLancamento }: Prop
             <span className="block truncate text-sm font-semibold text-slate-800">
               {grupo.nome}
             </span>
-            {abatido > 0 && (
-              <span className="block truncate text-[11px] tabular-nums text-slate-500">
-                {moeda(bruto)} − {moeda(abatido)} de devoluções
-              </span>
-            )}
           </span>
           <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-500 tabular-nums">
             {grupo.quantidade} lanc.

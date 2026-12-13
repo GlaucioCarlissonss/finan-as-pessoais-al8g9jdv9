@@ -25,7 +25,7 @@
 */
 import { useMemo, useState } from 'react'
 import { type DadosApp } from '@/hooks/useDados'
-import { remover, type Lancamento } from '@/lib/dados'
+import { remover, atualizarParcelas, type Lancamento } from '@/lib/dados'
 import { moeda, rotuloData, rotuloMes } from '@/lib/format'
 import { diaDoConsumo, textoParcela, valorTotalCompra } from '@/lib/competencia'
 import { mesFatura } from '@/lib/fatura'
@@ -35,7 +35,7 @@ import { FabNovo, Kpi, nomeCategoria, nomeDestino } from '@/components/pecas'
    absorvendo a sobra. Sem isso a coluna "Conta ou cartão" alargava pelo texto
    mais longo e empurrava Valor/Ações, sobrando branco à esquerda. */
 import { Colunas, TABELA_LARGA, CELULA_NUMERO } from '@/components/Tabela'
-import { resumoPeriodo, rotuloCriterio } from '@/lib/ajustes'
+import { resumoPeriodo, rotuloCriterio, despesasLiquidas } from '@/lib/ajustes'
 import { ModalLancamento } from '@/components/ModalLancamento'
 import { DetalheLancamento } from '@/components/DetalheLancamento'
 import { BarraParcela } from '@/components/BarraParcela'
@@ -89,6 +89,10 @@ type LinhaProps = {
   onExcluir: (l: Lancamento) => void
   onAbrir: (l: Lancamento) => void
   podeEditar: boolean
+  /* Marcação em lote (pedido do dono, 13/12/2026): "recebido, selecionar várias
+     ou marcar como pago de todos de um determinado cartão". */
+  selecionado?: boolean
+  onSelecionar?: (id: string) => void
 }
 
 /** Valor de ordenação de cada coluna. Texto vai em minúsculo sem acento. */
@@ -160,7 +164,16 @@ function CelulaAcoes({
 }
 
 /** Celular: um cartão por lançamento. Nada de rolagem lateral, nada truncado. */
-function CartaoLinha({ l, dados, onEditar, onExcluir, onAbrir, podeEditar }: LinhaProps) {
+function CartaoLinha({
+  l,
+  dados,
+  onEditar,
+  onExcluir,
+  onAbrir,
+  podeEditar,
+  selecionado = false,
+  onSelecionar,
+}: LinhaProps) {
   const cat = nomeCategoria(l, dados.categorias)
   const parcela = textoParcela(l.parcela_num, l.parcela_total)
   const totalCompra = valorTotalCompra(l)
@@ -296,13 +309,35 @@ function BotaoColuna({
   )
 }
 
-function LinhaTabela({ l, dados, onEditar, onExcluir, onAbrir, podeEditar }: LinhaProps) {
+function LinhaTabela({
+  l,
+  dados,
+  onEditar,
+  onExcluir,
+  onAbrir,
+  podeEditar,
+  selecionado = false,
+  onSelecionar,
+}: LinhaProps) {
   const cat = nomeCategoria(l, dados.categorias)
   const parcela = textoParcela(l.parcela_num, l.parcela_total)
   const totalCompra = valorTotalCompra(l)
   const destino = nomeDestino(l, dados.contas, dados.cartoes)
   return (
-    <tr className="border-t border-slate-100 align-top">
+    <tr className={cn('border-t border-slate-100 align-top', selecionado && 'bg-emerald-50/60')}>
+      {onSelecionar && (
+        <td className="py-2.5 pl-1 pr-1">
+          <input
+            type="checkbox"
+            className="size-4 accent-emerald-600"
+            checked={selecionado}
+            onChange={() => onSelecionar(l.id)}
+            aria-label={`Selecionar ${l.descricao || cat.nome} para marcar como ${
+              l.tipo === 'receita' ? 'recebido' : 'pago'
+            }`}
+          />
+        </td>
+      )}
       <td className="hidden lg:table-cell whitespace-nowrap py-2.5 pr-3 tabular-nums text-slate-600">
         {rotuloData(diaDoConsumo(l))}
       </td>
@@ -399,6 +434,8 @@ function Tabela({
   onExcluir,
   onAbrir,
   podeEditar,
+  selecionados,
+  onSelecionar,
 }: {
   lista: Lancamento[]
   vazio: string
@@ -407,6 +444,8 @@ function Tabela({
   onExcluir: (l: Lancamento) => void
   onAbrir: (l: Lancamento) => void
   podeEditar: boolean
+  selecionados?: Set<string>
+  onSelecionar?: (id: string) => void
 }) {
   const [ordem, setOrdem] = useState<Ordem>({ coluna: 'consumo', desc: false })
 
@@ -443,6 +482,8 @@ function Tabela({
             onExcluir={onExcluir}
             onAbrir={onAbrir}
             podeEditar={podeEditar}
+            selecionado={selecionados?.has(l.id) ?? false}
+            onSelecionar={onSelecionar}
           />
         ))}
       </ul>
@@ -453,6 +494,7 @@ function Tabela({
         <table className={TABELA_LARGA}>
           <Colunas
             larguras={[
+              onSelecionar ? '3%' : undefined,
               { width: '9%', oculta: 'hidden lg:table-column' },
               undefined,
               { width: '13%', oculta: 'hidden lg:table-column' },
@@ -465,6 +507,11 @@ function Tabela({
           />
           <thead>
             <tr className="text-xs font-medium text-slate-500">
+              {onSelecionar && (
+                <th scope="col" className="py-1.5 pl-1">
+                  <span className="sr-only">Selecionar</span>
+                </th>
+              )}
               <BotaoColuna
                 coluna="consumo"
                 rotulo="Data do consumo"
@@ -528,6 +575,8 @@ function Tabela({
                 onExcluir={onExcluir}
                 onAbrir={onAbrir}
                 podeEditar={podeEditar}
+                selecionado={selecionados?.has(l.id) ?? false}
+                onSelecionar={onSelecionar}
               />
             ))}
           </tbody>
@@ -552,6 +601,58 @@ export default function Lancamentos({ dados, mes, onMes, podeEditar = true }: Pr
   /* Exportar/Importar (pedido do dono, 11/12/2026). */
   const [importacao, setImportacao] = useState(false)
   const [menuMobile, setMenuMobile] = useState(false)
+
+  /* MARCAÇÃO EM LOTE (pedido do dono, 13/12/2026): "opção de recebido,
+     selecionar várias ou marcar como pago de todos de um determinado cartão,
+     pra não ir lançamento por lançamento". */
+  const [selecionados, setSelecionados] = useState<Set<string>>(new Set())
+  const [confirmarLote, setConfirmarLote] = useState<null | {
+    lista: Lancamento[]
+    rotulo: string
+  }>(null)
+  const [aplicando, setAplicando] = useState(false)
+  const [avisoLote, setAvisoLote] = useState('')
+
+  function alternarSelecao(id: string) {
+    setSelecionados((atual) => {
+      const novo = new Set(atual)
+      if (novo.has(id)) novo.delete(id)
+      else novo.add(id)
+      return novo
+    })
+  }
+  const listaSelecionada = useMemo(
+    () => filtrados.filter((l) => selecionados.has(l.id)),
+    [filtrados, selecionados],
+  )
+  /* TODOS deste cartão/conta: o filtro de destino da tela, com o mesmo recorte
+     de mês, e só o que ainda está em aberto. */
+  const doDestinoEmAberto = useMemo(() => filtrados.filter((l) => !l.pago), [filtrados])
+  const rotuloDestino = useMemo(() => {
+    if (destino === 'todos') return ''
+    if (destino.startsWith('cartao:')) {
+      const c = cartoes.find((x) => x.id === destino.slice(7))
+      return c ? c.nome + (c.final ? ` · ${c.final}` : '') : 'cartão'
+    }
+    return contas.find((x) => x.id === destino.slice(6))?.nome || 'conta'
+  }, [destino, cartoes, contas])
+
+  /* CONFIRMAÇÃO com quantidade e valor; nada é gravado antes do "Marcar". */
+  async function aplicarLote() {
+    if (!confirmarLote) return
+    setAplicando(true)
+    const ids = confirmarLote.lista.map((l) => l.id)
+    const r = await atualizarParcelas(ids, { pago: true })
+    setAplicando(false)
+    setConfirmarLote(null)
+    setSelecionados(new Set())
+    setAvisoLote(
+      r.falhas.length === 0
+        ? `${r.gravadas} lançamento(s) marcado(s) como pagos/recebidos.`
+        : `${r.gravadas} marcado(s); ${r.falhas.length} falhou(ram).`,
+    )
+    await recarregar()
+  }
 
   const filtrados = useMemo(() => {
     const termo = busca.trim().toLowerCase()
@@ -578,7 +679,9 @@ export default function Lancamentos({ dados, mes, onMes, podeEditar = true }: Pr
      `filtrados` já está restrito ao mês escolhido na própria tela. */
   const resumo = useMemo(() => resumoPeriodo(filtrados), [filtrados])
   const totalRec = resumo.todos.renda
-  const totalDesp = resumo.todos.despesas
+  /* Despesas LÍQUIDAS (13/12/2026): o crédito de fatura já abatido, para a conta
+     escrita na tela (renda − despesas = resultado) ser verdadeira. */
+  const totalDesp = despesasLiquidas(resumo.todos)
   /* DEFEITO MEDIDO E CORRIGIDO (09/12/2026, revisão da DONA): esta tela somava
      `totalRec - totalDesp` na mão e ESQUECIA as devoluções. Em dez/2026 dava
      −R$ 6.987,63 (10.000 − 16.987,63) em vez de −R$ 1.640,41
@@ -586,10 +689,6 @@ export default function Lancamentos({ dados, mes, onMes, podeEditar = true }: Pr
      `resumo.todos.resultado`, que já soma as devoluções. Agora as duas leem o
      MESMO campo — só muda o filtro (`pagos` aqui, `todos` lá). Não existe mais
      conta feita à mão nesta tela. */
-  const totalDev = resumo.todos.devolucoes
-  const saldoRealizado = resumo.todos.resultado
-  const criterio = rotuloCriterio('todos', resumo)
-  const efeitoPrevisto = resumo.previstos.efeito
   const saldoPago = resumo.pagos.resultado
   function abrirNovo() {
     if (!podeEditar) return
@@ -657,7 +756,7 @@ export default function Lancamentos({ dados, mes, onMes, podeEditar = true }: Pr
         )}
       </div>
 
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
         <Kpi
           titulo="Receitas (renda)"
           valor={moeda(totalRec)}
@@ -668,15 +767,7 @@ export default function Lancamentos({ dados, mes, onMes, podeEditar = true }: Pr
           titulo="Despesas"
           valor={moeda(totalDesp)}
           destaque="vermelho"
-          sub="pagos + previstos"
-        />
-        {/* Devoluções ficam à vista: sem esta coluna o número do saldo não se
-            explica na tela e o erro de 08/12 voltou a passar batido. */}
-        <Kpi
-          titulo="Devoluções e estornos"
-          valor={moeda(totalDev)}
-          destaque="neutro"
-          sub="abatimento de fatura · entra no resultado"
+          sub="pagos + previstos · já com o abatimento da fatura"
         />
         <Kpi
           titulo="Resultado"
@@ -689,12 +780,11 @@ export default function Lancamentos({ dados, mes, onMes, podeEditar = true }: Pr
         Esta tela conta o <strong>mês inteiro</strong> (pagos e previstos), igual ao Início e ao
         Dashboard Financeiro: <strong>um número só</strong> em toda a aplicação.
         <span className="mt-1 block tabular-nums">
-          Renda {moeda(totalRec)} − despesas {moeda(totalDesp)} + devoluções {moeda(totalDev)} ={' '}
+          Renda {moeda(totalRec)} − despesas {moeda(totalDesp)} ={' '}
           <strong>{moeda(saldoRealizado)}</strong>
         </span>{' '}
         <span className="mt-1 block">
-          Devoluções e estornos já abatem a despesa do cartão: entram no resultado, e o número é o{' '}
-          valor final a pagar.
+          As despesas já vêm com o crédito de fatura abatido: é o valor final a pagar.
         </span>
         {previstos.length > 0 && (
           <>
@@ -808,6 +898,69 @@ export default function Lancamentos({ dados, mes, onMes, podeEditar = true }: Pr
         </p>
       </Card>
 
+      {/* BARRA DE AÇÃO EM LOTE — aparece quando há marcação ou quando há um
+          cartão/conta filtrado com contas em aberto. */}
+      {podeEditar &&
+        (listaSelecionada.length > 0 || (destino !== 'todos' && doDestinoEmAberto.length > 0)) && (
+          <Card className="border-emerald-200 bg-emerald-50/50">
+            <CardContent className="flex flex-wrap items-center gap-2 py-3 text-sm">
+              {listaSelecionada.length > 0 ? (
+                <span className="font-semibold text-slate-800">
+                  {listaSelecionada.length} selecionado(s) ·{' '}
+                  {moeda(listaSelecionada.reduce((s, l) => s + l.valor, 0))}
+                </span>
+              ) : (
+                <span className="font-semibold text-slate-800">
+                  {doDestinoEmAberto.length} em aberto em {rotuloDestino} ·{' '}
+                  {moeda(doDestinoEmAberto.reduce((s, l) => s + l.valor, 0))}
+                </span>
+              )}
+              <div className="ml-auto flex flex-wrap gap-2">
+                {listaSelecionada.length > 0 && (
+                  <Button
+                    className="bg-emerald-600 hover:bg-emerald-700"
+                    onClick={() =>
+                      setConfirmarLote({ lista: listaSelecionada, rotulo: 'os selecionados' })
+                    }
+                  >
+                    Marcar selecionados como pagos/recebidos
+                  </Button>
+                )}
+                {destino !== 'todos' && doDestinoEmAberto.length > 0 && (
+                  <Button
+                    variant="outline"
+                    onClick={() =>
+                      setConfirmarLote({
+                        lista: doDestinoEmAberto,
+                        rotulo: `todos de ${rotuloDestino}`,
+                      })
+                    }
+                  >
+                    Marcar TODOS de {rotuloDestino} ({doDestinoEmAberto.length})
+                  </Button>
+                )}
+                {listaSelecionada.length > 0 && (
+                  <Button variant="ghost" onClick={() => setSelecionados(new Set())}>
+                    Limpar seleção
+                  </Button>
+                )}
+              </div>
+            </CardContent>
+          </Card>
+        )}
+
+      {avisoLote && (
+        <p
+          role="status"
+          className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900"
+        >
+          {avisoLote}{' '}
+          <button type="button" className="underline" onClick={() => setAvisoLote('')}>
+            fechar
+          </button>
+        </p>
+      )}
+
       <Card>
         <CardContent className="pt-4">
           <h2 className="mb-1 text-sm font-semibold text-slate-700">
@@ -824,6 +977,8 @@ export default function Lancamentos({ dados, mes, onMes, podeEditar = true }: Pr
               setModal(true)
             }}
             onExcluir={setExcluir}
+            selecionados={selecionados}
+            onSelecionar={alternarSelecao}
           />
 
           <h2 className="mb-1 mt-6 text-sm font-semibold text-slate-700">
@@ -841,6 +996,8 @@ export default function Lancamentos({ dados, mes, onMes, podeEditar = true }: Pr
               setModal(true)
             }}
             onExcluir={setExcluir}
+            selecionados={selecionados}
+            onSelecionar={alternarSelecao}
           />
         </CardContent>
       </Card>
@@ -934,6 +1091,40 @@ export default function Lancamentos({ dados, mes, onMes, podeEditar = true }: Pr
           nivel={detalhe ? 40 : 0}
         />
       )}
+
+      {/* CONFIRMAÇÃO DO LOTE: mostra quantos e quanto antes de gravar. Cancelar
+          fecha sem tocar em nada. */}
+      <AlertDialog open={Boolean(confirmarLote)} onOpenChange={(v) => !v && setConfirmarLote(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Marcar como pagos/recebidos?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {confirmarLote
+                ? `${confirmarLote.lista.length} lançamento(s) de ${confirmarLote.rotulo}, total ${moeda(
+                    confirmarLote.lista.reduce((s, l) => s + l.valor, 0),
+                  )}, passam de previsto para efetivado. ${
+                    confirmarLote.lista.filter((l) => l.tipo === 'receita').length
+                  } receita(s) ficam como recebidas e ${
+                    confirmarLote.lista.filter((l) => l.tipo === 'despesa').length
+                  } despesa(s) como pagas.`
+                : ''}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={aplicando}>Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-emerald-600 hover:bg-emerald-700"
+              disabled={aplicando}
+              onClick={(ev) => {
+                ev.preventDefault()
+                void aplicarLote()
+              }}
+            >
+              {aplicando ? 'Marcando…' : 'Marcar como pagos'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <AlertDialog open={Boolean(excluir)} onOpenChange={(v) => !v && setExcluir(null)}>
         <AlertDialogContent>

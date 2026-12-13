@@ -1,11 +1,11 @@
-/* Relatórios: pizza de despesas/renda/devoluções por categoria, evolução
-   (renda vs devoluções vs despesas) e exportação CSV do período.
+/* Relatórios: pizza de despesas/renda por categoria, evolução (renda vs
+   despesas) e exportação CSV do período.
 
    CORREÇÃO DE DINHEIRO (08/12 e 09/12/2026): o relatório somava estorno/desconto
-   de fatura como receita. Agora há três naturezas — Renda, Devoluções e Despesas
-   — e o resultado é renda − despesas + devoluções (ordem do dono, 12/12/2026:
-   o que interessa é o valor final a pagar). As devoluções continuam não sendo
-   receita: aparecem em card e pizza próprios e abatem o resultado.
+   de fatura como receita. Despesas e resultado aparecem LÍQUIDOS (o crédito
+   abate a despesa) e a devolução deixou de ser um número na tela: ordem do dono,
+   13/12/2026, "o que serve são os valores do que tem a pagar e do que tem a
+   receber".
 
    PILHA DE PAINÉIS (ordem do dono, 09/12/2026, repetida): "todo gráfico, todo
    número, seja clicável e abra a tela flutuante com o detalhamento da
@@ -84,9 +84,8 @@ type Alvo =
   | { tipo: 'ponto'; indice: number }
   | null
 
-const ROTULO_NATUREZA: Record<Natureza, string> = {
+const ROTULO_NATUREZA: Partial<Record<Natureza, string>> = {
   renda: 'Renda',
-  devolucao: 'Devoluções e estornos',
   despesa: 'Despesas',
 }
 
@@ -215,37 +214,19 @@ export default function Relatorios({ dados, mes, onMes }: Props) {
     if (alvo.tipo === 'kpi') {
       const base: ItemInfo[] = [
         {
-          rotulo: 'Renda',
-          valor: moeda(totais.renda),
-          cor: 'receita',
-          total: totais.renda,
-          lista: porNatureza.renda,
-          modo: 'sem',
-          nota: `${porNatureza.renda.length} lançamento(s) · não inclui estorno nem desconto de fatura`,
-        },
-        {
-          rotulo: 'Devoluções e estornos',
-          valor: moeda(totais.devolucoes),
-          cor: 'neutro',
-          total: totais.devolucoes,
-          lista: porNatureza.devolucao,
-          modo: 'sem',
-          nota: `${porNatureza.devolucao.length} crédito(s) de fatura · abatem a despesa`,
-        },
-        {
           rotulo: 'Despesas',
-          valor: moeda(totais.despesas),
+          valor: moeda(totais.despesas - totais.devolucoes),
           cor: 'despesa',
-          total: totais.despesas,
-          lista: porNatureza.despesa,
-          modo: 'sem',
-          nota: `${porNatureza.despesa.length} lançamento(s)`,
+          total: -(totais.despesas - totais.devolucoes),
+          lista: [...porNatureza.despesa],
+          modo: 'cartao',
+          nota: `${porNatureza.despesa.length} saída(s), já sem o abatimento da fatura`,
         },
         {
           rotulo: 'Resultado',
           valor: moeda(totais.resultado),
           cor: totais.resultado >= 0 ? 'receita' : 'despesa',
-          nota: `${moeda(totais.renda)} − ${moeda(totais.despesas)} + ${moeda(totais.devolucoes)} de devoluções`,
+          nota: `${moeda(totais.renda)} − ${moeda(totais.despesas - totais.devolucoes)} = resultado`,
         },
       ]
       if (alvo.natureza === 'resultado') return base
@@ -256,37 +237,19 @@ export default function Relatorios({ dados, mes, onMes }: Props) {
       if (!p) return []
       return [
         {
-          rotulo: 'Renda',
-          valor: moeda(p.renda),
-          cor: 'receita',
-          total: p.renda,
-          lista: p.listaRenda,
-          modo: 'sem',
-          nota: `${p.listaRenda.length} lançamento(s)`,
-        },
-        {
-          rotulo: 'Devoluções e estornos',
-          valor: `+ ${moeda(p.devolucoes)}`,
-          cor: 'receita',
-          total: p.devolucoes,
-          lista: p.listaDevolucoes,
-          modo: 'sem',
-          nota: `${p.listaDevolucoes.length} crédito(s) de fatura · abatem a despesa`,
-        },
-        {
           rotulo: 'Despesas',
-          valor: moeda(p.despesas),
+          valor: moeda(p.despesas - p.devolucoes),
           cor: 'despesa',
-          total: p.despesas,
-          lista: p.listaDespesas,
-          modo: 'sem',
-          nota: `${p.listaDespesas.length} lançamento(s)`,
+          total: -(p.despesas - p.devolucoes),
+          lista: [...p.listaDespesas],
+          modo: 'cartao',
+          nota: `${p.listaDespesas.length} saída(s), já sem o abatimento da fatura`,
         },
         {
           rotulo: 'Resultado',
-          valor: moeda(p.renda - p.despesas + p.devolucoes),
-          cor: p.renda - p.despesas + p.devolucoes >= 0 ? 'receita' : 'despesa',
-          nota: 'renda − despesas + devoluções',
+          valor: moeda(p.renda - (p.despesas - p.devolucoes)),
+          cor: p.renda - (p.despesas - p.devolucoes) >= 0 ? 'receita' : 'despesa',
+          nota: 'renda − despesas = resultado',
         },
       ]
     }
@@ -379,32 +342,18 @@ export default function Relatorios({ dados, mes, onMes }: Props) {
     nota: string
   }> = [
     {
-      chave: 'renda',
-      titulo: 'Renda',
-      valor: moeda(totais.renda),
-      classe: 'text-emerald-600',
-      nota: `${porNatureza.renda.length} lançamento(s)`,
-    },
-    {
-      chave: 'devolucao',
-      titulo: 'Devoluções e estornos',
-      valor: moeda(totais.devolucoes),
-      classe: 'text-teal-700',
-      nota: 'abatem a despesa · entram no resultado',
-    },
-    {
       chave: 'despesa',
       titulo: 'Despesas',
-      valor: moeda(totais.despesas),
+      valor: moeda(totais.despesas - totais.devolucoes),
       classe: 'text-rose-600',
-      nota: `${porNatureza.despesa.length} lançamento(s)`,
+      nota: `${porNatureza.despesa.length} lançamento(s) · já com o abatimento da fatura`,
     },
     {
       chave: 'resultado',
       titulo: 'Resultado',
       valor: moeda(totais.resultado),
       classe: totais.resultado >= 0 ? 'text-slate-900' : 'text-rose-600',
-      nota: 'renda − despesas + devoluções',
+      nota: 'renda − despesas = resultado',
     },
   ]
 
@@ -496,16 +445,6 @@ export default function Relatorios({ dados, mes, onMes }: Props) {
         />
       </div>
 
-      {fatias.devolucao.length > 0 && (
-        <GraficoPizza
-          titulo="Devoluções e estornos por categoria"
-          natureza="devolucao"
-          total={totais.devolucoes}
-          dados={fatias.devolucao}
-          onAbrir={(chave) => setAlvo({ tipo: 'fatia', natureza: 'devolucao', chave })}
-        />
-      )}
-
       <Card>
         <CardHeader className="pb-0">
           <CardTitle className="text-base">
@@ -528,22 +467,6 @@ export default function Relatorios({ dados, mes, onMes }: Props) {
               <Legend wrapperStyle={{ fontSize: 13 }} />
               {/* Cada barra abre a composição do dia/mês. `cursor="pointer"` e
                   role/aria dão a dica de que o gráfico é clicável. */}
-              <Bar
-                dataKey="renda"
-                name="Renda"
-                fill="#10b981"
-                radius={[4, 4, 0, 0]}
-                cursor="pointer"
-                onClick={(_d: unknown, indice: number) => setAlvo({ tipo: 'ponto', indice })}
-              />
-              <Bar
-                dataKey="devolucoes"
-                name="Devoluções"
-                fill="#14b8a6"
-                radius={[4, 4, 0, 0]}
-                cursor="pointer"
-                onClick={(_d: unknown, indice: number) => setAlvo({ tipo: 'ponto', indice })}
-              />
               <Bar
                 dataKey="despesas"
                 name="Despesas"
@@ -626,7 +549,7 @@ export default function Relatorios({ dados, mes, onMes }: Props) {
         itens={itensDoAlvo}
         rodape={
           alvo?.tipo === 'kpi' && alvo.natureza === 'resultado'
-            ? 'Resultado = renda − despesas + devoluções. Estorno e desconto de fatura não são receita, mas abatem a despesa que geraram: o número é o valor final a pagar.'
+            ? 'Resultado = renda − despesas. As despesas já vêm com o abatimento da fatura do cartão.'
             : 'Cada linha abre a lista dos lançamentos que a formam; na lista, toque num lançamento para ver tudo dele e, de lá, editar.'
         }
         categorias={categorias}
@@ -737,7 +660,7 @@ function GraficoPizza({
                   <button
                     type="button"
                     onClick={() => onAbrir(d.chave)}
-                    aria-label={`Ver os lançamentos de ${d.nome} (${natureza === 'renda' ? 'renda' : natureza === 'devolucao' ? 'devolução' : 'despesa'})`}
+                    aria-label={`Ver os lançamentos de ${d.nome} (${natureza === 'renda' ? 'renda' : 'despesa'})`}
                     aria-haspopup="dialog"
                     className="flex w-full items-center gap-2 rounded px-1 py-1 text-left text-sm hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
