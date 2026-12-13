@@ -3,8 +3,9 @@
 
    CORREÇÃO DE DINHEIRO (08/12 e 09/12/2026): o relatório somava estorno/desconto
    de fatura como receita. Agora há três naturezas — Renda, Devoluções e Despesas
-   — e o resultado é renda − despesas. As devoluções existem, aparecem em card e
-   pizza próprios, e NÃO entram na conta (regra do dono, 09/12/2026).
+   — e o resultado é renda − despesas + devoluções (ordem do dono, 12/12/2026:
+   o que interessa é o valor final a pagar). As devoluções continuam não sendo
+   receita: aparecem em card e pizza próprios e abatem o resultado.
 
    PILHA DE PAINÉIS (ordem do dono, 09/12/2026, repetida): "todo gráfico, todo
    número, seja clicável e abra a tela flutuante com o detalhamento da
@@ -229,7 +230,7 @@ export default function Relatorios({ dados, mes, onMes }: Props) {
           total: totais.devolucoes,
           lista: porNatureza.devolucao,
           modo: 'sem',
-          nota: `${porNatureza.devolucao.length} crédito(s) de fatura · fora do resultado`,
+          nota: `${porNatureza.devolucao.length} crédito(s) de fatura · abatem a despesa`,
         },
         {
           rotulo: 'Despesas',
@@ -244,7 +245,7 @@ export default function Relatorios({ dados, mes, onMes }: Props) {
           rotulo: 'Resultado',
           valor: moeda(totais.resultado),
           cor: totais.resultado >= 0 ? 'receita' : 'despesa',
-          nota: `${moeda(totais.renda)} − ${moeda(totais.despesas)} (devoluções ficam fora)`,
+          nota: `${moeda(totais.renda)} − ${moeda(totais.despesas)} + ${moeda(totais.devolucoes)} de devoluções`,
         },
       ]
       if (alvo.natureza === 'resultado') return base
@@ -265,12 +266,12 @@ export default function Relatorios({ dados, mes, onMes }: Props) {
         },
         {
           rotulo: 'Devoluções e estornos',
-          valor: moeda(p.devolucoes),
-          cor: 'neutro',
+          valor: `+ ${moeda(p.devolucoes)}`,
+          cor: 'receita',
           total: p.devolucoes,
           lista: p.listaDevolucoes,
           modo: 'sem',
-          nota: `${p.listaDevolucoes.length} crédito(s) de fatura`,
+          nota: `${p.listaDevolucoes.length} crédito(s) de fatura · abatem a despesa`,
         },
         {
           rotulo: 'Despesas',
@@ -283,9 +284,9 @@ export default function Relatorios({ dados, mes, onMes }: Props) {
         },
         {
           rotulo: 'Resultado',
-          valor: moeda(p.renda - p.despesas),
-          cor: p.renda - p.despesas >= 0 ? 'receita' : 'despesa',
-          nota: 'renda − despesas',
+          valor: moeda(p.renda - p.despesas + p.devolucoes),
+          cor: p.renda - p.despesas + p.devolucoes >= 0 ? 'receita' : 'despesa',
+          nota: 'renda − despesas + devoluções',
         },
       ]
     }
@@ -389,7 +390,7 @@ export default function Relatorios({ dados, mes, onMes }: Props) {
       titulo: 'Devoluções e estornos',
       valor: moeda(totais.devolucoes),
       classe: 'text-teal-700',
-      nota: 'fora do resultado',
+      nota: 'abatem a despesa · entram no resultado',
     },
     {
       chave: 'despesa',
@@ -403,7 +404,7 @@ export default function Relatorios({ dados, mes, onMes }: Props) {
       titulo: 'Resultado',
       valor: moeda(totais.resultado),
       classe: totais.resultado >= 0 ? 'text-slate-900' : 'text-rose-600',
-      nota: 'renda − despesas · devoluções fora',
+      nota: 'renda − despesas + devoluções',
     },
   ]
 
@@ -625,7 +626,7 @@ export default function Relatorios({ dados, mes, onMes }: Props) {
         itens={itensDoAlvo}
         rodape={
           alvo?.tipo === 'kpi' && alvo.natureza === 'resultado'
-            ? 'Resultado = renda − despesas. Devoluções e estornos aparecem, mas não entram na conta: abatem a fatura do cartão.'
+            ? 'Resultado = renda − despesas + devoluções. Estorno e desconto de fatura não são receita, mas abatem a despesa que geraram: o número é o valor final a pagar.'
             : 'Cada linha abre a lista dos lançamentos que a formam; na lista, toque num lançamento para ver tudo dele e, de lá, editar.'
         }
         categorias={categorias}

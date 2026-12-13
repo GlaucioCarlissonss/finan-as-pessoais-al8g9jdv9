@@ -675,7 +675,7 @@ export default function Lancamentos({ dados, mes, onMes, podeEditar = true }: Pr
           titulo="Devoluções e estornos"
           valor={moeda(totalDev)}
           destaque="neutro"
-          sub="abatimento de fatura · fora do resultado"
+          sub="abatimento de fatura · entra no resultado"
         />
         <Kpi
           titulo="Resultado"
@@ -688,12 +688,12 @@ export default function Lancamentos({ dados, mes, onMes, podeEditar = true }: Pr
         Esta tela conta <strong>apenas lançamentos pagos</strong>. O Início conta o mês inteiro,
         pagos e previstos — por isso o número de lá é diferente do daqui.
         <span className="mt-1 block tabular-nums">
-          Renda {moeda(totalRec)} − despesas {moeda(totalDesp)} ={' '}
+          Renda {moeda(totalRec)} − despesas {moeda(totalDesp)} + devoluções {moeda(totalDev)} ={' '}
           <strong>{moeda(saldoRealizado)}</strong>
         </span>{' '}
         <span className="mt-1 block">
-          Devoluções e estornos ({moeda(totalDev)}) existem e aparecem na lista, mas ficam{' '}
-          <strong>fora do resultado</strong>: abatem a fatura do cartão, não são receita.
+          Devoluções e estornos já abatem a despesa do cartão: entram no resultado, e o número é o{' '}
+          valor final a pagar.
         </span>
         {previstos.length > 0 && (
           <>

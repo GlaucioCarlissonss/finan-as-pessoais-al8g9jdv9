@@ -28,6 +28,10 @@ export type GrupoFonte = {
   nome: string
   quantidade: number
   total: number
+  /** Só na sanfona de DESPESAS: soma bruta das despesas da fonte. */
+  total_bruto?: number
+  /** Só na sanfona de DESPESAS: devoluções do mesmo cartão já abatidas. */
+  total_devolucoes?: number
   lancamentos: LancamentoGrid[]
 }
 
@@ -46,10 +50,10 @@ export type FonteAnual = {
 export type ResumoAnual = {
   /** Receita de verdade (não inclui crédito de fatura). */
   renda: number
-  /** Créditos da fatura: estornos e descontos. INFORMATIVO, não entra no saldo. */
+  /** Créditos da fatura: estornos e descontos. Abatem o saldo (12/12/2026). */
   devolucoes: number
   despesas: number
-  /** renda − despesas (regra do dono, 09/12/2026). */
+  /** renda − despesas + devoluções (ordem do dono, 12/12/2026). */
   saldo: number
   rendaMes: number[]
   devolucoesMes: number[]
@@ -74,7 +78,7 @@ export type EstadoGrid = {
   /** Créditos da fatura do mês (estornos/descontos). Informativo. */
   devolucoes: number
   despesas: number
-  /** renda − despesas. Devoluções NÃO entram (regra do dono, 09/12/2026). */
+  /** renda − despesas + devoluções (ordem do dono, 12/12/2026). */
   saldo: number
   /** O mesmo número de 'saldo', com o nome que a tela usa: Resultado. */
   resultadoMes: number
@@ -82,7 +86,7 @@ export type EstadoGrid = {
   criterio: string
   /** Mesmo resultado contando só os pagos (para a tela mostrar os dois). */
   resultadoPago: number
-  /** Quanto os previstos mudam o resultado (renda − despesas). */
+  /** Quanto os previstos mudam o resultado (renda − despesas + devoluções). */
   resultadoPrevisto: number
   fontesRenda: GrupoFonte[]
   fontesDevolucoes: GrupoFonte[]

@@ -2,10 +2,15 @@
    Carrega os dados do usuário, assina realtime de lancamentos_user e agrega
    por fonte dentro do mês escolhido.
 
-   REGRA DE DINHEIRO (ordem do dono, 09/12/2026): o resultado é BRUTO,
-   renda − despesas. Estorno/desconto de fatura não entra na conta: aparece como
-   linha informativa (Devoluções). Antes a tela somava + devoluções e mostrava
-   −R$ 2.741,40 onde a conta do dono dá −R$ 8.088,62.
+   REGRA DE DINHEIRO (ordem do dono, 12/12/2026, que revoga a de 09/12): o
+   resultado é LÍQUIDO — renda − despesas + devoluções. As devoluções não são
+   receita, mas abatem a despesa: é o valor final a pagar. Em dez/2026:
+   25.902,00 − 22.487,63 + 5.347,22 = R$ 8.761,59 (antes: 3.414,37).
+
+   SANFONA DE DESPESAS: a fonte CARTÃO mostra LÍQUIDA (despesas − devoluções do
+   mesmo cartão no mês), porque a fatura se paga líquida; a fonte CONTA segue
+   bruta (não há crédito de fatura em conta). A sanfona "Devoluções e estornos
+   por cartão" continua BRUTA — é a lista do que abateu.
 
    FONTE (defeito de 09/12/2026): as sanfonas agrupavam por `conta_id` e todas as
    linhas de cartão também carregam a conta padrão — 26 devoluções de 6 cartões
@@ -202,7 +207,7 @@ export function useFinanceiroGrid(): EstadoGrid {
 
   /* Critério do número (ordem do dono, 08/12/2026): este dashboard conta TODOS
      os lançamentos do mês, pagos e previstos, e diz isso na tela. O RESULTADO
-     vem de resumoPeriodo() — renda − despesas, sem devoluções (09/12/2026). */
+     vem de resumoPeriodo() — renda − despesas + devoluções (12/12/2026). */
   const resumoMes = useMemo(() => resumoPeriodo(lancamentos, mes, mes), [lancamentos, mes])
   const criterio = rotuloCriterio('todos', resumoMes)
   const resultadoPago = resumoMes.pagos.resultado
@@ -231,10 +236,55 @@ export function useFinanceiroGrid(): EstadoGrid {
       }
       return out.sort((a, b) => b.total - a.total)
     }
+
+    /* DESPESAS POR FONTE, LÍQUIDAS NO CARTÃO (ordem do dono, 12/12/2026).
+       A fatura do cartão se paga líquida: o crédito/estorno que veio nela abate
+       a despesa daquele mesmo cartão no mês. Mostrar a despesa bruta ao lado de
+       um resultado líquido fazia a soma das fontes não fechar com o card de
+       Despesas.
+         · fonte CARTÃO  -> líquida: despesas − devoluções do MESMO cartão/mês;
+         · fonte CONTA   -> bruta: não existe crédito de fatura em conta.
+       A lista da sanfona traz as devoluções como linha de crédito junto das
+       despesas, então a soma das linhas fecha com o total do grupo.
+       A sanfona "Devoluções e estornos por cartão" continua BRUTA. */
+    const despesasPorFonte = (): GrupoFonte[] => {
+      const devolucoesPorCartao = new Map<string, Lancamento[]>()
+      for (const l of devolucoesDoMes) {
+        if (!l.cartao_id) continue
+        const k = `cartao:${l.cartao_id}`
+        const lista = devolucoesPorCartao.get(k) || []
+        lista.push(l)
+        devolucoesPorCartao.set(k, lista)
+      }
+      const mapa = new Map<string, Lancamento[]>()
+      for (const l of despesasDoMes) {
+        const fonteId = chaveFonte(l)
+        const lista = mapa.get(fonteId) || []
+        lista.push(l)
+        mapa.set(fonteId, lista)
+      }
+      const out: GrupoFonte[] = []
+      for (const [fonteId, ls] of mapa) {
+        const creditos = fonteId.startsWith('cartao:') ? devolucoesPorCartao.get(fonteId) || [] : []
+        const ordenados = [...ls, ...creditos].sort((a, b) => b.data.localeCompare(a.data))
+        const bruto = ls.reduce((s, l) => s + l.valor, 0)
+        const abatido = creditos.reduce((s, l) => s + l.valor, 0)
+        out.push({
+          id: fonteId,
+          nome: nomeFonte(fonteId, contas, cartoes),
+          quantidade: ordenados.length,
+          total: bruto - abatido,
+          total_bruto: bruto,
+          total_devolucoes: abatido,
+          lancamentos: ordenados.map((l) => paraLancamentoGrid(l, contas, cartoes, categorias)),
+        })
+      }
+      return out.sort((a, b) => b.total - a.total)
+    }
     return {
       renda: montar(renda),
       devolucoes: montar(devolucoesDoMes),
-      despesas: montar(despesasDoMes),
+      despesas: despesasPorFonte(),
     }
   }, [renda, devolucoesDoMes, despesasDoMes, contas, cartoes, categorias])
 
@@ -295,12 +345,12 @@ export function useFinanceiroGrid(): EstadoGrid {
       renda,
       devolucoes,
       despesas,
-      /* Resultado BRUTO do ano: renda − despesas. Devolução fora (09/12/2026). */
-      saldo: renda - despesas,
+      /* Resultado LÍQUIDO do ano: renda − despesas + devoluções (12/12/2026). */
+      saldo: renda - despesas + devolucoes,
       rendaMes,
       devolucoesMes,
       despesasMes,
-      saldoMes: rendaMes.map((r, i) => r - despesasMes[i]),
+      saldoMes: rendaMes.map((r, i) => r - despesasMes[i] + devolucoesMes[i]),
       fontesRenda: montar(rendaAno),
       fontesDevolucoes: montar(devolucoesAno),
       fontesDespesas: montar(despesasAno),
@@ -331,7 +381,7 @@ export function useFinanceiroGrid(): EstadoGrid {
     renda: totalRenda,
     devolucoes: totalDevolucoes,
     despesas: totalDespesas,
-    /* Resultado BRUTO (renda − despesas). Devoluções NÃO entram. */
+    /* Resultado LÍQUIDO (renda − despesas + devoluções), ordem de 12/12/2026. */
     saldo: resultadoMes,
     resultadoMes,
     resultadoPago,

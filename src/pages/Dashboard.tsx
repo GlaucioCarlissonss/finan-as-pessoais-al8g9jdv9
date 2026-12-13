@@ -2,11 +2,11 @@
    cards com ícones coloridos, donuts de despesas/renda por categoria
    e blocos de apoio (lançamentos recentes, orçamentos, "ainda posso gastar").
 
-   REGRA DE DINHEIRO (ordem do dono, 08/12 e 09/12/2026):
+   REGRA DE DINHEIRO (ordem do dono, 12/12/2026, que revoga a de 09/12):
    - estorno/desconto de fatura NÃO é receita (é abatimento de dívida de cartão);
-   - e NÃO entra no resultado: a conta é BRUTA, renda − despesas. Em dez/2026:
-     10.000,00 − 18.088,62 = −R$ 8.088,62 (antes aparecia −2.741,40 porque
-     somava 5.347,22 de devoluções). As devoluções ficam numa linha informativa.
+   - mas ENTRA no resultado: a conta é LÍQUIDA, renda − despesas + devoluções.
+     Em dez/2026: 25.902,00 − 22.487,63 + 5.347,22 = R$ 8.761,59 (antes, bruto,
+     dava 3.414,37). O que interessa ao dono é o valor final a pagar.
    Quem soma é resumoPeriodo(), em `@/lib/ajustes` — a mesma função de
    Lançamentos, Dashboard Financeiro e Relatórios.
 
@@ -218,18 +218,19 @@ export default function Dashboard({ dados, mes, onMes, onEditar }: Props) {
         titulo: 'Despesas do mês',
       }
     if (painel === 'resultadoPago') {
-      /* Resultado do mês só com os pagos: renda − despesas. A lista traz os
-         dois lados e o rodapé soma com sinal, fechando com o número do card. */
+      /* Resultado do mês só com os pagos: renda − despesas + devoluções. A lista
+         traz os três lados e o rodapé soma com sinal, fechando com o número. */
       const pagos = doMes.filter((l) => l.pago)
       const daRenda = pagos.filter((l) => l.tipo === 'receita' && !ehCreditoDeFatura(l))
       const daDespesa = pagos.filter((l) => l.tipo === 'despesa')
+      const daDevolucao = pagos.filter((l) => ehCreditoDeFatura(l))
       return {
-        lista: [...daRenda, ...daDespesa],
+        lista: [...daRenda, ...daDespesa, ...daDevolucao],
         total: resultadoPago,
         modo: 'com' as const,
         ajuste: 0,
         titulo: 'Resultado pago do mês',
-        legenda: `${daRenda.length} receita(s) paga(s) − ${daDespesa.length} despesa(s) paga(s)`,
+        legenda: `${daRenda.length} receita(s) paga(s) − ${daDespesa.length} despesa(s) paga(s) + ${daDevolucao.length} devolução(ões)`,
       }
     }
     if (painel === 'aindaPosso') {
@@ -466,7 +467,7 @@ export default function Dashboard({ dados, mes, onMes, onEditar }: Props) {
               {moeda(resultadoMes)}
             </p>
             <p className="mt-0.5 text-xs leading-tight text-slate-500">
-              renda − despesas · devoluções fora
+              renda − despesas + devoluções
             </p>
           </button>
         </Card>
@@ -485,8 +486,8 @@ export default function Dashboard({ dados, mes, onMes, onEditar }: Props) {
               <div>
                 <p className="text-sm font-semibold text-slate-900">Devoluções e estornos</p>
                 <p className="text-xs text-slate-500">
-                  Créditos da fatura (estornos e descontos). Não são receita e não entram no
-                  resultado: abatem a dívida do cartão.
+                  Créditos da fatura (estornos e descontos). Não são receita, mas abatem a dívida do
+                  cartão: entram no resultado.
                 </p>
               </div>
             </div>
@@ -509,7 +510,7 @@ export default function Dashboard({ dados, mes, onMes, onEditar }: Props) {
               <dd className="font-semibold tabular-nums text-rose-600">− {moeda(totalDespesas)}</dd>
             </div>
             <div>
-              <dt className="text-xs text-slate-500">Devoluções (fora do resultado)</dt>
+              <dt className="text-xs text-slate-500">Devoluções (abatimento)</dt>
               <dd className="font-semibold tabular-nums text-teal-700">{moeda(totalDevolucoes)}</dd>
             </div>
             <div>
@@ -526,7 +527,7 @@ export default function Dashboard({ dados, mes, onMes, onEditar }: Props) {
             </div>
           </dl>
           <div className="space-y-1 border-t border-slate-100 pt-3 text-xs text-slate-500">
-            <p>renda − despesas = resultado</p>
+            <p>renda − despesas + devoluções = resultado</p>
             <p>
               <strong className="font-semibold text-slate-600">Só lançamentos pagos:</strong>{' '}
               <button
@@ -542,8 +543,8 @@ export default function Dashboard({ dados, mes, onMes, onEditar }: Props) {
             </p>{' '}
             {devolucoes.length > 0 && (
               <p>
-                {devolucoes.length} crédito(s) da fatura em {nomeMes(mes)} — informativo, não soma
-                no resultado.
+                {devolucoes.length} crédito(s) da fatura em {nomeMes(mes)} — já abatidos no
+                resultado do mês.
               </p>
             )}
           </div>

@@ -1,7 +1,7 @@
 /* Item de sanfona do Dashboard Financeiro: uma linha por fonte (cartão ou
    conta), que expande com animação e mostra a tabela de lançamentos (cards no
    mobile).
- *
+
  * PILHA DE PAINÉIS (ordem do dono, 09/12/2026): o TOTAL da fonte e cada
  * lançamento da tabela também são clicáveis e abrem o detalhamento por cima,
  * sem perder a sanfona aberta atrás. Antes só a expansão existia — número
@@ -14,9 +14,16 @@
  * larguras DECIDIDAS (`table-fixed` + `<colgroup>`): descrição absorve a sobra,
  * categoria/forma/data/anexo têm largura fixa, e o valor fica ancorado à direita,
  * como em Lançamentos.
+ *
+ * FONTE CARTÃO LÍQUIDA (ordem do dono, 12/12/2026): na sanfona de DESPESAS o
+ * cartão mostra o VALOR FINAL A PAGAR. A lista traz as despesas e, junto delas,
+ * as devoluções do MESMO cartão no mês como linha de crédito ("− R$ 4.802,60"
+ * em verde). Assim a soma das linhas fecha com o total do grupo, e o cabeçalho
+ * mostra a conta ("12.895,69 − 4.802,60 de devoluções"). Fonte conta não tem
+ * crédito de fatura: segue bruta.
  */
 import { useState } from 'react'
-import type { GrupoFonte } from '@/types/financeiro'
+import type { GrupoFonte, LancamentoGrid } from '@/types/financeiro'
 import { moeda, rotuloData } from '@/lib/format'
 import { Colunas, TABELA_LARGA, CELULA_NUMERO } from '@/components/Tabela'
 import { cn } from '@/lib/utils'
@@ -31,9 +38,27 @@ type Props = {
   onAbrirLancamento?: (id: string) => void
 }
 
+/** Crédito de fatura dentro de uma fonte de despesa: abate, não soma. */
+function ehCreditoNaLista(l: LancamentoGrid, tipo: 'receita' | 'despesa'): boolean {
+  return tipo === 'despesa' && l.creditoFatura
+}
+
+/** Valor como aparece na linha: crédito entra com "−" e em verde (abatimento). */
+function valorNaLinha(l: LancamentoGrid, tipo: 'receita' | 'despesa'): string {
+  if (ehCreditoNaLista(l, tipo)) return `− ${moeda(l.valor)}`
+  return moeda(l.valor)
+}
+
+function corNaLinha(l: LancamentoGrid, tipo: 'receita' | 'despesa'): string {
+  if (ehCreditoNaLista(l, tipo)) return 'text-emerald-600'
+  return tipo === 'receita' ? 'text-emerald-600' : 'text-rose-600'
+}
+
 export function ItemFonte({ grupo, tipo, onAbrirValor, onAbrirLancamento }: Props) {
   const [aberto, setAberto] = useState(false)
   const positivo = tipo === 'receita'
+  const abatido = grupo.total_devolucoes || 0
+  const bruto = grupo.total_bruto ?? grupo.total
 
   return (
     <div className="overflow-hidden rounded-lg border border-slate-200 bg-white">
@@ -56,8 +81,15 @@ export function ItemFonte({ grupo, tipo, onAbrirValor, onAbrirLancamento }: Prop
               aberto && 'rotate-180',
             )}
           />
-          <span className="min-w-0 flex-1 truncate text-sm font-semibold text-slate-800">
-            {grupo.nome}
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-sm font-semibold text-slate-800">
+              {grupo.nome}
+            </span>
+            {abatido > 0 && (
+              <span className="block truncate text-[11px] tabular-nums text-slate-500">
+                {moeda(bruto)} − {moeda(abatido)} de devoluções
+              </span>
+            )}
           </span>
           <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-500 tabular-nums">
             {grupo.quantidade} lanc.
@@ -166,14 +198,8 @@ export function ItemFonte({ grupo, tipo, onAbrirValor, onAbrirLancamento }: Prop
                         <span className="text-slate-300">—</span>
                       )}
                     </td>
-                    <td
-                      className={cn(
-                        CELULA_NUMERO,
-                        'py-1.5 font-semibold',
-                        positivo ? 'text-emerald-600' : 'text-rose-600',
-                      )}
-                    >
-                      {moeda(l.valor)}
+                    <td className={cn(CELULA_NUMERO, 'py-1.5 font-semibold', corNaLinha(l, tipo))}>
+                      {valorNaLinha(l, tipo)}
                     </td>
                   </tr>
                 ))}
@@ -198,10 +224,10 @@ export function ItemFonte({ grupo, tipo, onAbrirValor, onAbrirLancamento }: Prop
                       <span
                         className={cn(
                           'shrink-0 text-sm font-bold tabular-nums',
-                          positivo ? 'text-emerald-600' : 'text-rose-600',
+                          corNaLinha(l, tipo),
                         )}
                       >
-                        {moeda(l.valor)}
+                        {valorNaLinha(l, tipo)}
                       </span>
                     </div>
                     <dl className="mt-1.5 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs text-slate-500">

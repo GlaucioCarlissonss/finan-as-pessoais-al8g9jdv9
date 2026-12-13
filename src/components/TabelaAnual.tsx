@@ -3,7 +3,8 @@
 
    CORREÇÃO DE DINHEIRO (08/12/2026): a matriz somava estorno/desconto de fatura
    como receita. Agora há três seções — Renda, Devoluções e estornos, Despesas —
-   e a linha de resultado é renda − despesas (devolução fica fora, 09/12/2026).
+   e a linha de resultado é renda − despesas + devoluções (a conta ficou LÍQUIDA
+   em 12/12/2026: o que interessa é o valor final a pagar).
 
    PILHA DE PAINÉIS (ordem do dono, 09/12/2026): "todo número, seja clicável e
    abra a tela flutuante com o detalhamento". Nesta matriz isso vale para CADA
@@ -495,7 +496,7 @@ export function TabelaAnual({
             onCelula={onCelula}
           />
           <LinhaTotal
-            titulo="Resultado (renda − despesas)"
+            titulo="Resultado (renda − despesas + devoluções)"
             valores={anual.saldoMes}
             total={anual.saldo}
             cor={corSaldo}

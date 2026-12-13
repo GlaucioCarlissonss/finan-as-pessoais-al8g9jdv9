@@ -1,29 +1,28 @@
-/* Estorno, desconto e crédito de fatura NÃO são receita NEM entram no resultado.
+/* Estorno, desconto e crédito de fatura NÃO são receita, mas ENTRAM no resultado
+ * como abatimento da despesa.
  *
- * Defeito medido na conta do dono em 08/12/2026: o card "Receitas" de dez/2026
- * mostrava R$ 15.347,22, mas só R$ 10.000,00 era salário. Os outros
- * R$ 5.347,22 eram créditos da própria fatura (23 estornos + 3 descontos
- * Carrefour) que a importação gravou como `tipo = 'receita'` porque chegavam
- * com valor positivo.
+ * Histórico medido na conta do dono:
+ *  - 08/12/2026: o card "Receitas" de dez/2026 mostrava R$ 15.347,22, mas só
+ *    R$ 10.000,00 era salário. Os outros R$ 5.347,22 eram créditos da própria
+ *    fatura (23 estornos + 3 descontos Carrefour) que a importação gravou como
+ *    `tipo = 'receita'` porque chegavam com valor positivo.
+ *  - 09/12/2026: o dono mandou tirar as devoluções da conta ("O resultado tem
+ *    que ser Renda - Despesas"). A conta ficou BRUTA e as devoluções só como
+ *    linha informativa.
+ *  - 12/12/2026: ORDEM NOVA, que revoga a de 09/12 (literal): "Aproveite para
+ *    retirar é sempre considerar devoluções, pois o importante é o valor final
+ *    a ser pago!" O resultado passa a ser LÍQUIDO.
  *
- * REGRA DO DONO (09/12/2026, literal): "O resultado tem que ser Renda -
- * Despesas, Devolucao e estorno deve existir mas nao constar nas despesas pois
- * ele nem entram no pagamento no boleto."
+ * A conta agora é:
  *
- * Ou seja, a conta é BRUTA:
+ *     resultado = renda − despesas + devoluções
  *
- *     resultado = renda − despesas
- *
- * e as devoluções (estornos/descontos da fatura) aparecem como LINHA
- * INFORMATIVA própria. Elas nunca são somadas ao resultado e nunca são
- * subtraídas das despesas: um estorno não é dinheiro que entrou, é abatimento
- * de uma dívida de cartão que a fatura já cobra líquida.
+ * As devoluções continuam NÃO sendo receita (não aparecem em "Renda"), mas
+ * abatem a despesa que geraram: é o valor final a pagar na fatura.
  *
  * dez/2026 provado na conta do dono:
- *   renda 10.000,00 − despesas 18.088,62 = −R$ 8.088,62   (resultado)
- *   devoluções 5.347,22 — fora da conta, só informadas
- * O número anterior, −R$ 2.741,40, vinha de `+ devoluções`, que é o que o dono
- * mandou tirar.
+ *   renda 25.902,00 − despesas 22.487,63 + devoluções 5.347,22 = R$ 8.761,59
+ *   (antes da ordem nova: 25.902,00 − 22.487,63 = R$ 3.414,37)
  *
  * Naturezas:
  *   renda       receita que entrou de verdade (salário, aluguel recebido…);
@@ -58,12 +57,13 @@ export function ehCreditoDeFatura(
 export type FiltroPago = 'todos' | 'pagos'
 
 export type TotaisPeriodo = {
-  /** Receita de verdade (renda). */
+  /** Receita de verdade (renda). Não inclui devolução. */
   renda: number
-  /** Créditos da fatura: estornos, descontos, devoluções. INFORMATIVO. */
+  /** Créditos da fatura: estornos, descontos, devoluções. Abatem o resultado. */
   devolucoes: number
+  /** Saída bruta. A devolução não é subtraída daqui: ela entra na conta. */
   despesas: number
-  /** renda − despesas. As devoluções NÃO entram (regra do dono, 09/12/2026). */
+  /** renda − despesas + devoluções (ordem do dono, 12/12/2026). */
   resultado: number
   /** Quantos lançamentos entraram na conta. */
   quantidade: number
@@ -101,7 +101,13 @@ export function totaisDoPeriodo(
     else if (ehCreditoDeFatura(l)) devolucoes += l.valor
     else renda += l.valor
   }
-  return { renda, devolucoes, despesas, resultado: renda - despesas, quantidade }
+  return {
+    renda,
+    devolucoes,
+    despesas,
+    resultado: renda - despesas + devolucoes,
+    quantidade,
+  }
 }
 
 /** O que ficou de fora quando o filtro é 'pagos': os previstos do período. */
@@ -110,7 +116,7 @@ export type Previstos = {
   renda: number
   devolucoes: number
   despesas: number
-  /** Efeito no resultado: renda − despesas (devolução não é resultado). */
+  /** Efeito no resultado: renda − despesas + devoluções. */
   efeito: number
 }
 
@@ -154,7 +160,7 @@ export function resumoPeriodo(
     renda,
     devolucoes,
     despesas,
-    efeito: renda - despesas,
+    efeito: renda - despesas + devolucoes,
   }
   return {
     todos,
@@ -200,15 +206,16 @@ export function rotuloCriterio(filtro: FiltroPago, r: ResumoPeriodo): string {
 }
 
 /** Texto fixo da conta, igual em toda tela que mostra o resultado. */
-export const FORMULA_RESULTADO = 'renda − despesas = resultado'
+export const FORMULA_RESULTADO = 'renda − despesas + devoluções = resultado'
 
 /**
- * Nota das devoluções: elas existem, são mostradas, e NÃO entram na conta.
- * Repetida onde o número aparece para não voltarem a ser somadas por engano.
+ * Nota das devoluções: elas abatem a despesa e ENTRAM no resultado (ordem do
+ * dono, 12/12/2026). Repetida onde o número aparece para a conta ficar
+ * explicada na própria tela.
  */
 export function notaDevolucoes(valor: number): string {
   if (valor <= 0) return 'Sem devoluções ou estornos no período.'
-  return `${moeda(valor)} em devoluções e estornos — fora do resultado (abatimento de fatura, não é receita).`
+  return `${moeda(valor)} em devoluções e estornos — já abatidas no resultado (abatimento da fatura, não é receita).`
 }
 
 /** Separa uma lista nas três naturezas (útil para cards e sanfonas). */
