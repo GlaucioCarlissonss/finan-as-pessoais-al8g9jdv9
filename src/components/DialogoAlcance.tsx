@@ -11,6 +11,11 @@
  *      não existe "as seguintes", e chutar juntaria outra compra igual.
  *
  * Nunca grava: ele só devolve a escolha para o modal, que grava e fecha.
+ *
+ * CAMADA (13/12/2026, defeito medido): este diálogo abria em z-50, ATRÁS do
+ * detalhe do lançamento (Camada, z=51) — no celular o toque ia para o detalhe e
+ * a pessoa ficava presa. Agora ele recebe `nivel` e aplica 50 + nivel no
+ * conteúdo E no fundo escuro, a mesma régua do ModalLancamento.
  */
 import { useMemo } from 'react'
 import type { Lancamento } from '@/lib/dados'
@@ -33,6 +38,12 @@ type Props = {
   todos: Lancamento[]
   /** O que mudou, em texto, para a pessoa ver o que está escolhendo espalhar. */
   oQueMuda: string
+  /**
+   * Camada da pilha (mesma régua do ModalLancamento): 0 = z-index padrão do
+   * Dialog (50); 40 = 90. Precisa ser SEMPRE maior que a profundidade da
+   * camada de baixo, senão o diálogo abre atrás dela.
+   */
+  nivel?: number
   onEscolher: (alcance: Alcance) => void
   onCancelar: () => void
 }
@@ -42,6 +53,7 @@ export function DialogoAlcance({
   original,
   todos,
   oQueMuda,
+  nivel = 0,
   onEscolher,
   onCancelar,
 }: Props) {
@@ -103,7 +115,7 @@ export function DialogoAlcance({
 
   return (
     <Dialog open={aberto} onOpenChange={(v) => !v && onCancelar()}>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-md">
+      <DialogContent nivel={nivel} className="max-h-[90dvh] overflow-y-auto sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="pr-6">Alterar esta parcela ou a compra toda?</DialogTitle>
           <DialogDescription>

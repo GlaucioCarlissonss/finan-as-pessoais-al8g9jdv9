@@ -26,6 +26,11 @@
  * data DESTE lançamento e `proxima_geracao` na data seguinte — o mês salvo não
  * é gerado de novo pelo cron. Lançamento que já veio de uma recorrência mostra
  * de qual modelo veio e não deixa criar outro.
+ *
+ * VALOR EM pt-BR (13/12/2026, defeito medido): o valor vinha do banco como
+ * `String(6.48)` = "6.48" e o parser pt-BR lia 648 — a parcela de R$ 6,48 virava
+ * R$ 648,00 ao aplicar o alcance. O input passa a receber `valorParaTexto`
+ * (\"6,48\") e o parse é o `numeroBr` de @/lib/format, que nunca apaga a vírgula.
  */
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import {
@@ -38,7 +43,16 @@ import {
   type DadosLancamento,
   type Lancamento,
 } from '@/lib/dados'
-import { deslocarMes, hoje, moeda, nomeMes, rotuloData, rotuloMesCurto } from '@/lib/format'
+import {
+  deslocarMes,
+  hoje,
+  moeda,
+  nomeMes,
+  rotuloData,
+  rotuloMesCurto,
+  numeroBr,
+  valorParaTexto,
+} from '@/lib/format'
 import { dataDaCompetencia, diaDoConsumo, valorTotalCompra } from '@/lib/competencia'
 import { dividirCompra } from '@/lib/parcelamento'
 import {
@@ -109,8 +123,6 @@ const FREQUENCIAS: { valor: Frequencia; rotulo: string }[] = [
   { valor: 'semanal', rotulo: 'Semanal' },
   { valor: 'anual', rotulo: 'Anual' },
 ]
-
-const numeroBr = (v: string) => Number(v.replace(/\./g, '').replace(',', '.'))
 
 export function ModalLancamento({
   aberto,
@@ -212,7 +224,7 @@ export function ModalLancamento({
     if (original) {
       setTipo(original.tipo)
       setDescricao(original.descricao || '')
-      setValor(String(original.valor))
+      setValor(valorParaTexto(original.valor))
       setDataConsumo(diaDoConsumo(original))
       setCategoriaId(original.categoria_id || '')
       setDestino(
@@ -226,7 +238,7 @@ export function ModalLancamento({
       setPago(original.pago)
       setParcelaNum(original.parcela_num ? String(original.parcela_num) : '')
       setParcelaTotal(original.parcela_total ? String(original.parcela_total) : '')
-      setValorTotal(original.valor_total_compra ? String(original.valor_total_compra) : '')
+      setValorTotal(valorParaTexto(original.valor_total_compra))
       setGrupo(original.grupo_parcela || '')
       setAnexo(null)
       setRemoverAnexo(false)
@@ -521,10 +533,7 @@ export function ModalLancamento({
   return (
     <>
       <Dialog open={aberto && !perguntando} onOpenChange={onAberto}>
-        <DialogContent
-          className="max-h-[90dvh] overflow-y-auto sm:max-w-md"
-          style={nivel > 0 ? { zIndex: 50 + nivel } : undefined}
-        >
+        <DialogContent nivel={nivel} className="max-h-[90dvh] overflow-y-auto sm:max-w-md">
           <DialogHeader>
             <DialogTitle>
               {editando
@@ -985,6 +994,7 @@ export function ModalLancamento({
       {original && pendente && (
         <DialogoAlcance
           aberto={perguntando}
+          nivel={nivel + 1}
           original={original}
           todos={lancamentos || []}
           oQueMuda={descreverMudanca(pendente)}

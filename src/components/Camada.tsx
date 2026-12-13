@@ -30,11 +30,17 @@
  *
  * A camada de baixo fica visivelmente atrás (levemente deslocada), que é o que
  * dá a leitura de "pilha" em vez de "outra tela".
+ *
+ * DESTRAVAMENTO (13/12/2026, defeito medido): fechar esta camada enquanto um
+ * diálogo do Radix ainda estava aberto podia deixar `body.pointerEvents = 'none'`
+ * — tela morta. A limpeza agora chama `restaurarTela()` de `@/lib/camadas`, que
+ * só destrava quando não sobrou NENHUM diálogo na tela.
  */
 import { useEffect, useRef, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { ChevronLeft, X } from 'lucide-react'
+import { instalarRestaurador, restaurarTela } from '@/lib/camadas'
 
 /* ------------------------------------------------------------------ *
  * Registro da pilha (um só, para a aplicação inteira)                *
@@ -130,6 +136,7 @@ export function Camada({
 
   useEffect(() => {
     instalarEsc()
+    instalarRestaurador()
     const id = idRef.current
     const origem = document.activeElement instanceof HTMLElement ? document.activeElement : null
 
@@ -147,6 +154,9 @@ export function Camada({
       const abertasAgora = Number(document.body.dataset.camadas || '1') - 1
       document.body.dataset.camadas = String(Math.max(0, abertasAgora))
       if (abertasAgora <= 0) document.body.style.overflow = overflowAntes
+      /* Esta camada sai do DOM logo depois; se não houver mais diálogo na tela,
+         destrava de vez (o Radix pode ter deixado `pointer-events: none`). */
+      setTimeout(restaurarTela, 0)
       /* Foco volta para quem abriu esta camada. Se a origem já não está no
          documento (fechou a pilha inteira), o foco fica com a camada de baixo,
          que faz a mesma devolução quando fechar. */

@@ -68,6 +68,44 @@ export function rotuloMesCurto(mes: string): string {
   return MESES_ABREV[m - 1] || mes
 }
 
+/**
+ * Número do banco → texto do input, no formato pt-BR (6.48 → "6,48").
+ *
+ * Defeito medido em 13/12/2026: `String(6.48)` = "6.48", e o parser pt-BR lia
+ * 648 — a parcela de R$ 6,48 virava R$ 648,00 ao aplicar o alcance. O input tem
+ * de receber a MESMA forma que o parser espera.
+ */
+export function valorParaTexto(v?: number | null): string {
+  if (v === undefined || v === null) return ''
+  const n = Number(v)
+  if (!Number.isFinite(n)) return ''
+  if (Number.isInteger(n)) return String(n)
+  return n.toFixed(2).replace('.', ',')
+}
+
+/**
+ * Texto digitado (ou vindo do banco) → número, na convenção pt-BR.
+ *
+ *   "6,48"     → 6.48    (vírgula é o decimal)
+ *   "1.234,56" → 1234.56 (ponto é milhar)
+ *   "648"      → 648
+ *   "6.48"     → 6.48    (defensivo: ponto com 1–2 dígitos depois é decimal)
+ *   "1.234"    → 1234    (ponto com 3 dígitos depois é milhar)
+ *
+ * O caso do ponto é ambíguo em pt-BR, então a decisão vem do que está DEPOIS
+ * dele: 3 dígitos = milhar, 1 ou 2 = decimal. Nunca apagar a vírgula.
+ */
+export function numeroBr(v: string): number {
+  const s = (v || '').trim().replace(/\s/g, '')
+  if (!s) return NaN
+  if (s.includes(',')) return Number(s.replace(/\./g, '').replace(',', '.'))
+  const pontos = s.split('.').length - 1
+  if (pontos === 0) return Number(s)
+  if (pontos > 1) return Number(s.replace(/\./g, ''))
+  const depois = s.split('.')[1] || ''
+  return Number(depois.length === 3 ? s.replace('.', '') : s)
+}
+
 /** Resumo de um período: total de receitas, despesas e saldo dos lançamentos pagos. */
 export function resumoMes(
   lancamentos: Lancamento[],
