@@ -468,6 +468,99 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
     }
     return ''
   }
+  /**
+   * CRIA CATEGORIA pelo WhatsApp (pedido do dono, 14/12/2026).
+   *
+   * Print de 13/12 14:52: ele mandou *Caridade* (a resposta à pergunta da
+   * categoria), o bot ficou em SILÊNCIO; mandou *Crie a categoria caridade* e o
+   * bot ficou em silêncio outra vez. A conversa morreu com o rascunho preso e
+   * nada registrado.
+   *
+   * Duas causas:
+   *   1. não existia caminho de criação pelo WhatsApp — só dava pela tela;
+   *   2. com rascunho aberto, o que não casava com categoria caía no SILÊNCIO
+   *      (portão de 12/12/2026, criado para "quanto gastei?" não virar resposta
+   *      de categoria). O portão acertou o alvo errado: calou também a resposta
+   *      legítima de quem está sendo perguntado.
+   *
+   * Regras da criação:
+   *   · só com rascunho aberto (é resposta à pergunta da categoria, não comando
+   *     solto no vazio);
+   *   · o nome vem limpo do prefixo ("Crie a categoria X", "cria categoria X",
+   *     "nova categoria X") ou é a própria palavra dita;
+   *   · se já existir (exata ou singular/plural), usa a existente e avisa —
+   *     nunca cria duplicata;
+   *   · a categoria nasce com o tipo do rascunho (despesa vira despesa) e cor
+   *     neutra; depois ele troca a cor na tela, se quiser.
+   *
+   * Devolve { id, nome, criada } ou null quando não era criação.
+   */
+  var criarCategoria = function (uid, dito, tipo) {
+    var bruto = String(dito || '').trim()
+    if (bruto === '') return null
+    var m = bruto.match(
+      /^(?:crie|cria|criar|cadastre|cadastra|cadastrar|adicione|adiciona|adicionar|acrescente|acrescenta|acrescentar|inclua|inclui|incluir|coloque|coloca|colocar|nova|novo)\s+(?:a\s+|uma\s+|o\s+|um\s+)?(?:nova\s+)?categoria\s+(?:de\s+|para\s+)?(.+)$/i,
+    )
+    if (!m) return null
+    var resto = String(m[1] || '')
+    /* TIPO declarado no proprio pedido: "categoria de despesa dizimo". Sem
+       isto o nome nascia "Despesa dízimo" e a categoria ia para o tipo padrao
+       errado — provado em teste, 14/12/2026. */
+    var tipoDito = null
+    var mt = resto.match(/^(despesa|receita|entrada|ganho|gasto)\s+(.+)$/i)
+    if (mt) {
+      tipoDito = /^(receita|entrada|ganho)$/i.test(mt[1]) ? 'receita' : 'despesa'
+      resto = mt[2]
+    }
+    var nome = resto
+      .replace(/[.!?]+$/g, '')
+      .replace(/^["'“”\s]+|["'“”\s]+$/g, '')
+      .trim()
+    if (nome === '') return null
+    // Nome curto e sem cara de frase: até 40 caracteres e no máximo 4 palavras.
+    nome = nome.slice(0, 40)
+    if (nome.split(/\s+/).length > 4) return null
+    // Capitaliza a primeira letra: "caridade" -> "Caridade".
+    nome = nome.charAt(0).toUpperCase() + nome.slice(1)
+
+    // Já existe? Então usa e avisa — criar duplicata é pior que reutilizar.
+    var ja = categoriaDe(uid, nome, tipo, true)
+    if (ja) {
+      var nomeJa = nome
+      try {
+        nomeJa = String($app.findRecordById('categorias_user', ja).getString('nome'))
+      } catch (_) {}
+      return { id: ja, nome: nomeJa, criada: false }
+    }
+    // singular/plural também conta como existente ("Caridades" já?).
+    var porSingular = categoriaDe(uid, nome, tipo)
+    if (porSingular) {
+      var nomeS = nome
+      try {
+        nomeS = String($app.findRecordById('categorias_user', porSingular).getString('nome'))
+      } catch (_) {}
+      return { id: porSingular, nome: nomeS, criada: false }
+    }
+
+    try {
+      var col = $app.findCollectionByNameOrId('categorias_user')
+      var r = new Record(col)
+      r.set('user_id', uid)
+      // A coleção pode ter 'nome' ou 'descricao' dependendo da versão do schema;
+      // tenta o campo que a coleção realmente tem.
+      if (col.fields.getByName('nome')) r.set('nome', nome)
+      else r.set('descricao', nome)
+      r.set('tipo', tipo)
+      if (col.fields.getByName('cor')) r.set('cor', '#64748b')
+      if (col.fields.getByName('icone')) r.set('icone', '🏷️')
+      if (col.fields.getByName('ordem')) r.set('ordem', 500)
+      $app.save(r)
+      return { id: r.id, nome: nome, criada: true }
+    } catch (err) {
+      console.error('[whatsapp-fin] criar categoria: ' + String(err))
+      return null
+    }
+  }
   // Lista curta das categorias do tipo, para mostrar a ele o que existe.
   var categoriasDo = function (uid, tipo, limite) {
     var nomes = []
@@ -1205,6 +1298,52 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
     }
   }
 
+  // ---- "CRIE A CATEGORIA X" SEM RASCUNHO (14/12/2026) ----------------------
+  // Depois do *cancela descarta*, o rascunho some — e o pedido *Crie a categoria
+  // caridade* do print chegou nesse estado. Sem rascunho não havia onde pendurar
+  // a categoria nova, e o bot ficou calado. Aqui ele cria e responde: é comando
+  // explícito, então ganha resposta mesmo sem rascunho aberto.
+  if (!pendente) {
+    var mCria = txtLimpo.match(
+      /^(?:crie|criar|cria|adiciona|adicionar|acrescenta|acrescentar|inclui|incluir)\s+(?:a\s+|uma\s+|o\s+|um\s+)?(?:nova\s+)?categoria\s+(?:de\s+|para\s+)?(.+)$/i,
+    )
+    if (mCria) {
+      /* Tipo: o da palavra dentro do pedido ("categoria de despesa X") ou
+         despesa por padrão — é o caso comum e o que ele quis no print. */
+      var tipoCat = /\b(receita|entrada|ganho)\b/i.test(txtLimpo) ? 'receita' : 'despesa'
+      var feita = criarCategoria(uid, txtLimpo, tipoCat)
+      if (feita) {
+        var respCat = feita.criada
+          ? '🆕 Criei a categoria *' +
+            feita.nome +
+            '* (' +
+            (tipoCat === 'receita' ? 'receita' : 'despesa') +
+            ').\n\nMande o lançamento de novo (ex.: _registre 4 de dízimo na igreja_) que eu já classifico.'
+          : '🏷️ A categoria *' +
+            feita.nome +
+            '* já existe (' +
+            (tipoCat === 'receita' ? 'receita' : 'despesa') +
+            ').'
+        if (numeroReal) responder(instancia, tele, respCat)
+        registrar(
+          uid,
+          instancia,
+          tele,
+          txtLimpo,
+          idMsg,
+          feita.criada ? 'categoria_criada' : 'ignorado',
+          feita.criada ? 'categoria criada pelo whatsapp (sem rascunho)' : 'categoria ja existia',
+        )
+        return e.json(200, {
+          ok: true,
+          etapa: 'categoria_criada',
+          categoria: feita.nome,
+          criada: feita.criada,
+        })
+      }
+    }
+  }
+
   // ---- CANCELAR -----------------------------------------------------------
   // Testado ANTES da categoria e do gatilho: com rascunho aberto, qualquer
   // forma de cancelar descarta e responde em UMA linha. Era a ordem que faltava
@@ -1610,9 +1749,82 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
           trocou: trocou,
         })
       }
-      // Não casou com categoria existente e não é comando: SILÊNCIO (12/12/2026).
-      // Antes ele respondia "Não achei a categoria X" — e "quanto gastei" caía
-      // aqui. O rascunho segue guardado; o log mostra o que foi dito.
+      /* PEDIDO EXPLÍCITO DE CRIAR A CATEGORIA (14/12/2026).
+         O print de 13/12 14:52 é o caso: ele respondeu *Caridade* — sem
+         categoria com esse nome — e depois *Crie a categoria caridade*. Nas
+         duas vezes o bot ficou calado. Aqui nasce o caminho que faltava. */
+      var novaCat = criarCategoria(uid, txtLimpo, drP.t)
+      if (novaCat) {
+        drP.cg = novaCat.id
+        drP.cgn = novaCat.nome
+        gravarRascunho(drP, 'aguardando_ok', pendente)
+        var avisoCat = novaCat.criada
+          ? '🆕 Criei a categoria *' + novaCat.nome + '* e já usei neste lançamento.\n\n'
+          : '🏷️ A categoria *' + novaCat.nome + '* já existia e usei essa.\n\n'
+        if (numeroReal) {
+          responder(instancia, tele, avisoCat + textoRascunho(drP, true, uid))
+        }
+        registrar(
+          uid,
+          instancia,
+          tele,
+          txtLimpo,
+          idMsg,
+          'aguardando_ok',
+          novaCat.criada ? 'categoria criada pelo whatsapp' : 'categoria existente reaproveitada',
+        )
+        return e.json(200, {
+          ok: true,
+          etapa: 'aguardando_ok',
+          categoria: novaCat.nome,
+          criada: novaCat.criada,
+        })
+      }
+
+      /* NÃO CASOU NADA — E NÃO PODE FICAR EM SILÊNCIO (mudança de 14/12/2026).
+         O silêncio de 12/12/2026 foi criado para "quanto gastei?" não virar
+         resposta de categoria. Mas ele calou também quem está sendo PERGUNTADO
+         e respondeu algo plausível: no print, *Caridade* (sem categoria) ficou
+         sem resposta e a conversa morreu ali.
+         Regra nova, sem abrir a porteira: só continua calado o que é pergunta
+         de verdade. Resposta curta (até 6 palavras) a um rascunho aberto recebe
+         sempre uma resposta, com a lista de categorias e as duas saídas. */
+      var palavrasSoltas = txtLimpo.split(/\s+/).filter(Boolean)
+      if (!ehPergunta(txtLimpo) && palavrasSoltas.length <= 6) {
+        var sugestoesP = uid ? categoriasDo(uid, drP.t, 8) : []
+        var outP = '🏷️ Não tenho a categoria *' + txtLimpo.slice(0, 40) + '*.'
+        outP += '\n\n📋 Seu rascunho segue guardado: '
+        outP +=
+          (drP.t === 'receita' ? '💰 Receita' : '💸 Despesa') + ' ' + brl(drP.v) + ' — ' + drP.ds
+        if (sugestoesP.length) {
+          outP += '\n\nEscolha uma destas:'
+          for (var sP = 0; sP < sugestoesP.length; sP++) outP += '\n• ' + sugestoesP[sP]
+        }
+        outP +=
+          '\n\n🆕 ou escreva *crie a categoria ' +
+          txtLimpo.slice(0, 30).toLowerCase() +
+          '* para eu criar'
+        outP += '\n🗑️ *cancela* descarta'
+        if (numeroReal) responder(instancia, tele, outP)
+        registrar(
+          uid,
+          instancia,
+          tele,
+          txtLimpo,
+          idMsg,
+          'ignorado',
+          'categoria nao encontrada (respondido)',
+        )
+        return e.json(200, {
+          ok: true,
+          etapa: 'categoria_nao_encontrada',
+          dito: txtLimpo.slice(0, 40),
+          respostas: 1,
+        })
+      }
+
+      // Só a pergunta de verdade segue em silêncio (é o caso que o portão
+      // protege: "quanto gastei?" no meio de um rascunho).
       registrar(
         uid,
         instancia,
@@ -1620,7 +1832,7 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
         txtLimpo,
         idMsg,
         'ignorado',
-        'texto fora do fluxo, rascunho mantido',
+        'pergunta com rascunho aberto, rascunho mantido',
       )
       return e.json(200, {
         ok: true,
