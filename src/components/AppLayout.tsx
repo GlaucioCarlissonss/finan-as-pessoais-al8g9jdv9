@@ -43,6 +43,7 @@ import {
   Plus,
   Wallet,
   MessageCircle,
+  History,
   Users,
 } from 'lucide-react'
 
@@ -59,6 +60,7 @@ export const ROTAS = [
   { to: '/recorrentes', rotulo: 'Recorrentes', icone: Repeat },
   { to: '/whatsapp', rotulo: 'WhatsApp', icone: MessageCircle },
   { to: '/compartilhar', rotulo: 'Compartilhar', icone: Users },
+  { to: '/logs', rotulo: 'Logs', icone: History },
   { to: '/configuracoes', rotulo: 'Configurações', icone: Settings },
   { to: '/ajuda', rotulo: 'Central de Ajuda', icone: CircleHelp },
 ] as const

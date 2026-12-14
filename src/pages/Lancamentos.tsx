@@ -26,22 +26,28 @@
    CORREÇÃO DE 13/12/2026 (tela em BRANCO): `listaSelecionada`,
    `doDestinoEmAberto` e `rotuloDestino` liam `filtrados` ANTES de ele ser
    declarado (const, TDZ) — ReferenceError e a árvore do React desmontava:
-   <div id="root"> vazio, 17 caracteres no body. Não aparecia no build porque
-   build verde não executa a página. Os três blocos desceram para depois de
+   div#root vazio, 17 caracteres no body. Não aparecia no build porque build
+   verde não executa a página. Os três blocos desceram para depois de
    `filtrados`. Na mesma revisão foram declarados `saldoRealizado`, `criterio`
    e `efeitoPrevisto`, que os cards usavam e nunca existiam.
 
-   MARCAÇÃO PAGA/RECEBIDA NO CELULAR (pedido do dono, 14/12/2026): "registrar o
-   recebido e o pago em massa ou individual com múltiplas seleções ou um botão
-   simples sobre o título ou lista de títulos". A tabela de tela larga já tinha
-   checkbox e barra de lote, mas ela fica ESCONDIDA no celular (`hidden
-   md:block`) e o cartão do celular não tinha NENHUM checkbox — medido: 0.
-   Agora o cartão tem checkbox de seleção e um botão direto "Pago"/"Recebido"
-   de um toque, sem passar pela seleção.
+   MARCAÇÃO PAGA/RECEBIDA (pedido do dono, 14/12/2026): "o botão conforme a da
+   tela de editar lançamento ativando ou desativando o recebimento/pagamento do
+   lançamento em questão, e também no topo de cada lista apresentar múltiplas
+   seleção para ativar e desativar o recebimento e grava a data e hora na tela
+   de logs".
+     · cada linha (cartão do celular e tabela larga) tem o MESMO `Switch` da
+       tela de edição: ligado = efetivado, desligado = previsto;
+     · o topo da lista tem a seleção múltipla, que marca E desmarca em massa;
+     · toda marcação passa por `marcarPago()`, que grava o lançamento e a trilha
+       em `logs_financeiro` (usuário, lançamento, ação, data e hora).
+
+   O cartão do celular também ganhou checkbox: até 14/12/2026 ele tinha ZERO,
+   porque a seleção só existia na tabela larga, escondida no telefone.
 */
 import { useMemo, useState } from 'react'
 import { type DadosApp } from '@/hooks/useDados'
-import { remover, atualizarParcelas, type Lancamento } from '@/lib/dados'
+import { remover, marcarPago, type Lancamento } from '@/lib/dados'
 import { moeda, rotuloData, rotuloMes } from '@/lib/format'
 import { diaDoConsumo, textoParcela, valorTotalCompra } from '@/lib/competencia'
 import { mesFatura } from '@/lib/fatura'
@@ -92,6 +98,8 @@ import {
 } from 'lucide-react'
 import { baixarPlanilha, planilhaExportacao } from '@/lib/planilha'
 import { DialogoImportacao } from '@/components/DialogoImportacao'
+import { SwitchPago } from '@/components/MarcacaoPago'
+import { Switch } from '@/components/ui/switch'
 
 type Props = { dados: DadosApp; mes: string; onMes: (m: string) => void; podeEditar?: boolean }
 
@@ -109,10 +117,10 @@ type LinhaProps = {
      ou marcar como pago de todos de um determinado cartão". */
   selecionado?: boolean
   onSelecionar?: (id: string) => void
-  /* Um toque marca aquele lançamento como pago/recebido, sem passar pela
-     seleção (pedido do dono, 14/12/2026: "um botão simples sobre o título ou
-     lista de títulos"). */
-  onMarcar?: (l: Lancamento) => void
+  /* Liga/desliga o pago/recebido com o MESMO controle da tela de edição
+     (pedido do dono, 14/12/2026: "o botão conforme a da tela de editar
+     lançamento ativando ou desativando o recebimento/pagamento"). */
+  onAlternarPago?: (l: Lancamento, pago: boolean) => void
 }
 
 /** Valor de ordenação de cada coluna. Texto vai em minúsculo sem acento. */
@@ -193,7 +201,7 @@ function CartaoLinha({
   podeEditar,
   selecionado = false,
   onSelecionar,
-  onMarcar,
+  onAlternarPago,
 }: LinhaProps) {
   const cat = nomeCategoria(l, dados.categorias)
   const parcela = textoParcela(l.parcela_num, l.parcela_total)
@@ -299,19 +307,19 @@ function CartaoLinha({
               }`}
             />
           )}
-          {/* BOTÃO DIRETO: um toque resolve, sem passar pela seleção. */}
-          {onMarcar && !l.pago && (
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-8 px-2 text-xs"
-              aria-label={`Marcar ${l.descricao || cat.nome} como ${
-                l.tipo === 'receita' ? 'recebido' : 'pago'
-              }`}
-              onClick={() => onMarcar(l)}
-            >
-              {l.tipo === 'receita' ? 'Recebido' : 'Pago'}
-            </Button>
+          {/* O MESMO switch da tela de edição: ligado = efetivado,
+              desligado = previsto. Sempre com o rótulo do tipo. */}
+          {onAlternarPago && (
+            <label className="flex items-center gap-1.5 text-xs text-slate-600">
+              <span className="font-medium">{l.tipo === 'receita' ? 'Recebido' : 'Pago'}</span>
+              <Switch
+                checked={Boolean(l.pago)}
+                onCheckedChange={(v) => onAlternarPago(l, v)}
+                aria-label={`${l.tipo === 'receita' ? 'Recebido' : 'Pago'} de ${
+                  l.descricao || cat.nome
+                }`}
+              />
+            </label>
           )}
           <CelulaAcoes
             l={l}
@@ -375,7 +383,7 @@ function LinhaTabela({
   podeEditar,
   selecionado = false,
   onSelecionar,
-  onMarcar,
+  onAlternarPago,
 }: LinhaProps) {
   const cat = nomeCategoria(l, dados.categorias)
   const parcela = textoParcela(l.parcela_num, l.parcela_total)
@@ -473,18 +481,14 @@ function LinhaTabela({
       </td>
       <td className="whitespace-nowrap py-1.5 pl-1 text-right">
         <div className="flex items-center justify-end gap-1">
-          {onMarcar && !l.pago && (
-            <Button
-              variant="ghost"
-              size="sm"
-              className="h-7 px-1.5 text-[11px] text-emerald-700 hover:text-emerald-800"
-              aria-label={`Marcar ${l.descricao || cat.nome} como ${
-                l.tipo === 'receita' ? 'recebido' : 'pago'
+          {onAlternarPago && (
+            <Switch
+              checked={Boolean(l.pago)}
+              onCheckedChange={(v) => onAlternarPago(l, v)}
+              aria-label={`${l.tipo === 'receita' ? 'Recebido' : 'Pago'} de ${
+                l.descricao || cat.nome
               }`}
-              onClick={() => onMarcar(l)}
-            >
-              {l.tipo === 'receita' ? 'Recebido' : 'Pago'}
-            </Button>
+            />
           )}
           <CelulaAcoes
             l={l}
@@ -509,7 +513,7 @@ function Tabela({
   podeEditar,
   selecionados,
   onSelecionar,
-  onMarcar,
+  onAlternarPago,
 }: {
   lista: Lancamento[]
   vazio: string
@@ -520,7 +524,7 @@ function Tabela({
   podeEditar: boolean
   selecionados?: Set<string>
   onSelecionar?: (id: string) => void
-  onMarcar?: (l: Lancamento) => void
+  onAlternarPago?: (l: Lancamento, pago: boolean) => void
 }) {
   const [ordem, setOrdem] = useState<Ordem>({ coluna: 'consumo', desc: false })
 
@@ -559,7 +563,7 @@ function Tabela({
             podeEditar={podeEditar}
             selecionado={selecionados?.has(l.id) ?? false}
             onSelecionar={onSelecionar}
-            onMarcar={onMarcar}
+            onAlternarPago={onAlternarPago}
           />
         ))}
       </ul>
@@ -653,7 +657,7 @@ function Tabela({
                 podeEditar={podeEditar}
                 selecionado={selecionados?.has(l.id) ?? false}
                 onSelecionar={onSelecionar}
-                onMarcar={onMarcar}
+                onAlternarPago={onAlternarPago}
               />
             ))}
           </tbody>
@@ -699,21 +703,26 @@ export default function Lancamentos({ dados, mes, onMes, podeEditar = true }: Pr
     })
   }
 
-  /* MARCAÇÃO INDIVIDUAL com um toque (pedido do dono, 14/12/2026: "um botão
-     simples sobre o título ou lista de títulos"). Grava só aquele lançamento e
-     recarrega; em caso de falha a mensagem diz qual e por quê, em vez de sumir
-     sem avisar. */
-  async function marcarUm(l: Lancamento) {
-    if (l.pago) return
-    const r = await atualizarParcelas([l.id], { pago: true })
+  /* MARCAÇÃO INDIVIDUAL pelo switch (pedido do dono, 14/12/2026): liga e
+     desliga o pago/recebido, igual à tela de edição, e grava a trilha nos dois
+     sentidos. A falha aparece na tela, nunca em silêncio. */
+  async function alternarPagoUm(l: Lancamento, pago: boolean) {
+    const r = await marcarPago(
+      [{ id: l.id, descricao: l.descricao, valor: l.valor, data: l.data, tipo: l.tipo }],
+      pago,
+      'lancamentos',
+    )
     if (r.falhas.length === 0) {
       setAvisoLote(
-        `"${l.descricao || 'Lançamento'}" marcado como ${l.tipo === 'receita' ? 'recebido' : 'pago'}.`,
+        `"${l.descricao || 'Lançamento'}" ${pago ? `marcado como ${l.tipo === 'receita' ? 'recebido' : 'pago'}` : 'voltou para previsto'}.`,
       )
     } else {
       setAvisoLote(
-        `Não foi possível marcar "${l.descricao || 'lançamento'}": ${r.falhas[0] || 'erro desconhecido'}`,
+        `Não foi possível gravar "${l.descricao || 'lançamento'}": ${r.falhas[0] || 'erro desconhecido'}`,
       )
+    }
+    if (r.logFalhas.length > 0) {
+      setAvisoLote(`Gravado, mas a trilha não registrou: ${r.logFalhas[0]}`)
     }
     await recarregar()
   }
@@ -722,14 +731,23 @@ export default function Lancamentos({ dados, mes, onMes, podeEditar = true }: Pr
   async function aplicarLote() {
     if (!confirmarLote) return
     setAplicando(true)
-    const ids = confirmarLote.lista.map((l) => l.id)
-    const r = await atualizarParcelas(ids, { pago: true })
+    const r = await marcarPago(
+      confirmarLote.lista.map((l) => ({
+        id: l.id,
+        descricao: l.descricao,
+        valor: l.valor,
+        data: l.data,
+        tipo: l.tipo,
+      })),
+      true,
+      'lancamentos',
+    )
     setAplicando(false)
     setConfirmarLote(null)
     setSelecionados(new Set())
     setAvisoLote(
       r.falhas.length === 0
-        ? `${r.gravadas} lançamento(s) marcado(s) como pagos/recebidos.`
+        ? `${r.gravadas} lançamento(s) marcado(s) como pagos/recebidos e registrados em Logs.`
         : `${r.gravadas} marcado(s); ${r.falhas.length} falhou(ram).`,
     )
     await recarregar()
@@ -1008,56 +1026,50 @@ export default function Lancamentos({ dados, mes, onMes, podeEditar = true }: Pr
         </p>
       </Card>
 
-      {/* BARRA DE AÇÃO EM LOTE — aparece quando há marcação ou quando há um
-          cartão/conta filtrado com contas em aberto. */}
-      {podeEditar &&
-        (listaSelecionada.length > 0 || (destino !== 'todos' && doDestinoEmAberto.length > 0)) && (
-          <Card className="border-emerald-200 bg-emerald-50/50">
-            <CardContent className="flex flex-wrap items-center gap-2 py-3 text-sm">
-              {listaSelecionada.length > 0 ? (
-                <span className="font-semibold text-slate-800">
-                  {listaSelecionada.length} selecionado(s) ·{' '}
-                  {moeda(listaSelecionada.reduce((s, l) => s + l.valor, 0))}
-                </span>
-              ) : (
-                <span className="font-semibold text-slate-800">
-                  {doDestinoEmAberto.length} em aberto em {rotuloDestino} ·{' '}
-                  {moeda(doDestinoEmAberto.reduce((s, l) => s + l.valor, 0))}
-                </span>
-              )}
-              <div className="ml-auto flex flex-wrap gap-2">
-                {listaSelecionada.length > 0 && (
-                  <Button
-                    className="bg-emerald-600 hover:bg-emerald-700"
-                    onClick={() =>
-                      setConfirmarLote({ lista: listaSelecionada, rotulo: 'os selecionados' })
-                    }
-                  >
-                    Marcar selecionados como pagos/recebidos
-                  </Button>
-                )}
-                {destino !== 'todos' && doDestinoEmAberto.length > 0 && (
-                  <Button
-                    variant="outline"
-                    onClick={() =>
-                      setConfirmarLote({
-                        lista: doDestinoEmAberto,
-                        rotulo: `todos de ${rotuloDestino}`,
-                      })
-                    }
-                  >
-                    Marcar TODOS de {rotuloDestino} ({doDestinoEmAberto.length})
-                  </Button>
-                )}
-                {listaSelecionada.length > 0 && (
-                  <Button variant="ghost" onClick={() => setSelecionados(new Set())}>
-                    Limpar seleção
-                  </Button>
-                )}
-              </div>
-            </CardContent>
-          </Card>
-        )}
+      {/* TOPO DA LISTA: seleção múltipla + marcar/desmarcar em massa.
+          Componente ÚNICO (`SwitchPago modo="lote"`), o mesmo do Dashboard
+          Financeiro e do Início: toda marcação passa por ele e grava a trilha. */}
+      {podeEditar && (
+        <SwitchPago
+          modo="lote"
+          selecionados={listaSelecionada}
+          origem="lancamentos"
+          onFeito={recarregar}
+          onLimpar={() => setSelecionados(new Set())}
+        />
+      )}
+
+      {/* Ainda dá para disparar TODOS os em aberto de um cartão/conta de uma
+          vez, mesmo sem marcar um a um: só aparece com o filtro de destino. */}
+      {podeEditar && destino !== 'todos' && doDestinoEmAberto.length > 0 && (
+        <Card className="border-sky-200 bg-sky-50/50">
+          <CardContent className="flex flex-wrap items-center gap-2 py-3 text-sm">
+            <span className="font-semibold text-slate-800">
+              {doDestinoEmAberto.length} em aberto em {rotuloDestino} ·{' '}
+              {moeda(doDestinoEmAberto.reduce((s, l) => s + l.valor, 0))}
+            </span>
+            <div className="ml-auto flex flex-wrap gap-2">
+              <Button
+                variant="outline"
+                onClick={() =>
+                  setConfirmarLote({
+                    lista: doDestinoEmAberto,
+                    rotulo: `todos de ${rotuloDestino}`,
+                  })
+                }
+              >
+                Marcar TODOS de {rotuloDestino} ({doDestinoEmAberto.length})
+              </Button>
+              <Button
+                variant="ghost"
+                onClick={() => setSelecionados(new Set(doDestinoEmAberto.map((l) => l.id)))}
+              >
+                Selecionar esses {doDestinoEmAberto.length}
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       {avisoLote && (
         <p
@@ -1094,7 +1106,7 @@ export default function Lancamentos({ dados, mes, onMes, podeEditar = true }: Pr
             onExcluir={setExcluir}
             selecionados={selecionados}
             onSelecionar={alternarSelecao}
-            onMarcar={marcarUm}
+            onAlternarPago={alternarPagoUm}
           />
 
           <h2 className="mb-1 mt-6 text-sm font-semibold text-slate-700">
@@ -1114,7 +1126,7 @@ export default function Lancamentos({ dados, mes, onMes, podeEditar = true }: Pr
             onExcluir={setExcluir}
             selecionados={selecionados}
             onSelecionar={alternarSelecao}
-            onMarcar={marcarUm}
+            onAlternarPago={alternarPagoUm}
           />
         </CardContent>
       </Card>

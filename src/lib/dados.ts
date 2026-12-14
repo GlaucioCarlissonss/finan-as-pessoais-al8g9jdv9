@@ -1,6 +1,7 @@
 /* Tipos e acesso a dados do app novo (coleções por usuário). */
 import pb from '@/lib/pocketbase/client'
 import { paraPocketDate, dePocketDate } from '@/lib/format'
+import { registrarMarcacao, type OrigemLog, type AlvoLog } from '@/lib/logs'
 
 export type Usuario = { id: string; email: string; name?: string }
 
@@ -240,6 +241,42 @@ export async function atualizarParcelas(
     }
   }
   return { gravadas, falhas }
+}
+
+/**
+ * MARCA OU DESMARCA pago/recebido e GRAVA A TRILHA (ordem do dono, 14/12/2026:
+ * "ativar e desativar o recebimento e grava a data e hora na tela de logs!
+ * Registrando o usuário e o lançamento com a ação que foi feita").
+ *
+ * Um caminho ÚNICO para as três telas (Início, Dashboard Financeiro e
+ * Lançamentos) e para a edição: assim a trilha não depende de qual tela a pessoa
+ * usou, e nenhuma delas pode gravar sem registrar.
+ *
+ * Devolve o que aconteceu em cada parte — a tela precisa poder dizer "marquei 3,
+ * a trilha falhou" em vez de mentir "tudo certo".
+ */
+export async function marcarPago(
+  alvos: AlvoLog[],
+  pago: boolean,
+  origem: OrigemLog,
+): Promise<{ gravadas: number; falhas: string[]; logGravado: number; logFalhas: string[] }> {
+  if (alvos.length === 0) {
+    return { gravadas: 0, falhas: [], logGravado: 0, logFalhas: [] }
+  }
+  const r = await atualizarParcelas(
+    alvos.map((a) => a.id),
+    { pago },
+  )
+  /* A trilha registra só o que de fato mudou. A atualização vai em série, então
+     os `gravadas` primeiros entraram; se nada falhou, entraram todos. */
+  const efetivados = r.falhas.length === 0 ? alvos : alvos.slice(0, r.gravadas)
+  const log = await registrarMarcacao(efetivados, pago, origem)
+  return {
+    gravadas: r.gravadas,
+    falhas: r.falhas,
+    logGravado: log.gravadas,
+    logFalhas: log.falhas,
+  }
 }
 
 /** URL para abrir o anexo de um lançamento ('' quando não tem). */
