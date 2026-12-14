@@ -21,12 +21,24 @@
  * verde). Assim a soma das linhas fecha com o total do grupo, e o cabeçalho
  * mostra a conta ("12.895,69 − 4.802,60 de devoluções"). Fonte conta não tem
  * crédito de fatura: segue bruta.
+ *
+ * SWITCH PAGO/RECEBIDO EM CADA LINHA (ordem do dono, 14/12/2026: "Em todas as
+ * telas... coloque o botão conforme a da tela de editar lançamento ativando ou
+ * desativando o recebimento/pagamento do lançamento em questão"). É a última
+ * peça que faltava do pedido: a lista que abre ao clicar no valor já tinha o
+ * switch; as LINHAS da sanfona não tinham. Cada passagem grava a trilha em
+ * `logs_financeiro` com a tela de origem.
+ * No cartão do celular o switch fica FORA do botão que abre o detalhe — switch
+ * dentro de botão não recebe o toque.
  */
 import { useState } from 'react'
 import type { GrupoFonte, LancamentoGrid } from '@/types/financeiro'
+import { marcarPago } from '@/lib/dados'
+import type { OrigemLog } from '@/lib/logs'
 import { moeda, rotuloData } from '@/lib/format'
 import { Colunas, TABELA_LARGA, CELULA_NUMERO } from '@/components/Tabela'
 import { cn } from '@/lib/utils'
+import { Switch } from '@/components/ui/switch'
 import { ChevronDown, Paperclip } from 'lucide-react'
 
 type Props = {
@@ -36,6 +48,10 @@ type Props = {
   onAbrirValor?: () => void
   /** Abre a ficha de um lançamento da tabela. */
   onAbrirLancamento?: (id: string) => void
+  /** Tela de origem gravada na trilha de cada marcação. */
+  origem?: OrigemLog
+  /** Recarrega os números depois de uma marcação. */
+  onSalvo?: () => void
 }
 
 /** Crédito de fatura dentro de uma fonte de despesa: abate, não soma. */
@@ -54,11 +70,41 @@ function corNaLinha(l: LancamentoGrid, tipo: 'receita' | 'despesa'): string {
   return tipo === 'receita' ? 'text-emerald-600' : 'text-rose-600'
 }
 
-export function ItemFonte({ grupo, tipo, onAbrirValor, onAbrirLancamento }: Props) {
+export function ItemFonte({
+  grupo,
+  tipo,
+  onAbrirValor,
+  onAbrirLancamento,
+  origem = 'dashboard_financeiro',
+  onSalvo,
+}: Props) {
   const [aberto, setAberto] = useState(false)
+  const [aviso, setAviso] = useState('')
   const positivo = tipo === 'receita'
   const abatido = grupo.total_devolucoes || 0
   const bruto = grupo.total_bruto ?? grupo.total
+
+  /* Liga/desliga o pago/recebido de UMA linha da sanfona e grava a trilha.
+     A falha aparece aqui dentro, não em silêncio. */
+  async function alternar(l: LancamentoGrid, pago: boolean) {
+    setAviso('')
+    const r = await marcarPago(
+      [{ id: l.id, descricao: l.descricao, valor: l.valor, data: l.data, tipo: l.tipo }],
+      pago,
+      origem,
+    )
+    if (r.falhas.length > 0) setAviso(`Não foi possível gravar: ${r.falhas[0]}`)
+    else if (r.logFalhas.length > 0) setAviso('Gravado, mas a trilha não registrou.')
+    else
+      setAviso(
+        `"${l.descricao || 'Lançamento'}" ${
+          pago
+            ? `marcado como ${l.tipo === 'receita' ? 'recebido' : 'pago'}`
+            : 'voltou para previsto'
+        }.`,
+      )
+    onSalvo?.()
+  }
 
   return (
     <div className="overflow-hidden rounded-lg border border-slate-200 bg-white">
@@ -85,6 +131,11 @@ export function ItemFonte({ grupo, tipo, onAbrirValor, onAbrirLancamento }: Prop
             <span className="block truncate text-sm font-semibold text-slate-800">
               {grupo.nome}
             </span>
+            {positivo === false && abatido > 0 && (
+              <span className="block truncate text-xs text-slate-500">
+                {moeda(bruto)} − {moeda(abatido)} de devoluções
+              </span>
+            )}
           </span>
           <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-500 tabular-nums">
             {grupo.quantidade} lanc.
@@ -125,16 +176,25 @@ export function ItemFonte({ grupo, tipo, onAbrirValor, onAbrirLancamento }: Prop
       >
         <div className="overflow-hidden">
           <div className="border-t border-slate-100 px-3 py-2">
+            {aviso && (
+              <p
+                role="status"
+                className="mb-2 rounded bg-slate-50 px-2 py-1 text-xs text-slate-700"
+              >
+                {aviso}
+              </p>
+            )}
             {/* Desktop: tabela com larguras decididas. */}
             <table className={cn('hidden text-sm md:table', TABELA_LARGA)}>
               <Colunas
                 larguras={[
                   undefined,
-                  { width: '16%', oculta: 'hidden xl:table-column' },
-                  { width: '20%' },
-                  { width: '10%', oculta: 'hidden lg:table-column' },
-                  { width: '14%', oculta: 'hidden xl:table-column' },
-                  '14%',
+                  { width: '15%', oculta: 'hidden xl:table-column' },
+                  { width: '18%' },
+                  { width: '9%', oculta: 'hidden lg:table-column' },
+                  { width: '12%', oculta: 'hidden xl:table-column' },
+                  '12%',
+                  '7%',
                 ]}
               />
               <thead>
@@ -156,6 +216,9 @@ export function ItemFonte({ grupo, tipo, onAbrirValor, onAbrirLancamento }: Prop
                   </th>
                   <th scope="col" className="py-1.5 text-right font-medium">
                     Valor
+                  </th>
+                  <th scope="col" className="py-1.5 pl-1 text-right font-medium">
+                    <span className="sr-only">Pago</span>
                   </th>
                 </tr>
               </thead>
@@ -196,6 +259,18 @@ export function ItemFonte({ grupo, tipo, onAbrirValor, onAbrirLancamento }: Prop
                     <td className={cn(CELULA_NUMERO, 'py-1.5 font-semibold', corNaLinha(l, tipo))}>
                       {valorNaLinha(l, tipo)}
                     </td>
+                    {/* SWITCH por linha: crédito de fatura não se marca. */}
+                    <td className="py-1.5 pl-1 text-right">
+                      {!ehCreditoNaLista(l, tipo) && (
+                        <Switch
+                          checked={Boolean(l.pago)}
+                          onCheckedChange={(v) => void alternar(l, v)}
+                          aria-label={`${l.tipo === 'receita' ? 'Recebido' : 'Pago'} de ${
+                            l.descricao || 'lançamento'
+                          }`}
+                        />
+                      )}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -204,13 +279,13 @@ export function ItemFonte({ grupo, tipo, onAbrirValor, onAbrirLancamento }: Prop
             {/* Mobile: cards empilhados por lançamento */}
             <ul role="list" className="space-y-2 md:hidden">
               {grupo.lancamentos.map((l) => (
-                <li key={l.id}>
+                <li key={l.id} className="rounded-lg border border-slate-100 bg-slate-50/60 p-3">
                   <button
                     type="button"
                     onClick={() => onAbrirLancamento?.(l.id)}
                     aria-label={`Ver os detalhes de ${l.descricao || 'lançamento'}`}
                     aria-haspopup="dialog"
-                    className="w-full rounded-lg border border-slate-100 bg-slate-50/60 p-3 text-left hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <p className="min-w-0 break-words text-sm font-medium text-slate-800">
@@ -232,19 +307,26 @@ export function ItemFonte({ grupo, tipo, onAbrirValor, onAbrirLancamento }: Prop
                       <dd className="min-w-0 truncate">{l.destino}</dd>
                       <dt className="font-medium text-slate-400">Data</dt>
                       <dd>{rotuloData(l.data)}</dd>
-                      <dt className="font-medium text-slate-400">Anexo</dt>
-                      <dd className="min-w-0 truncate">
-                        {l.anexo && l.anexoNome ? (
-                          <span className="inline-flex items-center gap-1 text-blue-600">
-                            <Paperclip aria-hidden="true" className="size-3 shrink-0" />
-                            <span className="truncate">{l.anexoNome}</span>
-                          </span>
-                        ) : (
-                          <span>—</span>
-                        )}
-                      </dd>
                     </dl>
                   </button>
+                  {/* Switch FORA do botão: dentro dele o toque não chega. */}
+                  {!ehCreditoNaLista(l, tipo) && (
+                    <div className="mt-2 flex items-center justify-between rounded border border-slate-200 bg-white px-2 py-1.5">
+                      <span className="text-xs font-medium text-slate-700">
+                        {l.tipo === 'receita' ? 'Recebido' : 'Pago'}
+                        <span className="block text-[11px] font-normal text-slate-500">
+                          {l.pago ? 'efetivado' : 'previsto'}
+                        </span>
+                      </span>
+                      <Switch
+                        checked={Boolean(l.pago)}
+                        onCheckedChange={(v) => void alternar(l, v)}
+                        aria-label={`${l.tipo === 'receita' ? 'Recebido' : 'Pago'} de ${
+                          l.descricao || 'lançamento'
+                        }`}
+                      />
+                    </div>
+                  )}
                 </li>
               ))}
             </ul>

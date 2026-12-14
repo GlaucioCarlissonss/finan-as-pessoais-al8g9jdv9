@@ -37,6 +37,7 @@ import {
   criarLancamento,
   atualizarLancamento,
   atualizarParcelas,
+  marcarPago,
   type Cartao,
   type Categoria,
   type Conta,
@@ -419,6 +420,32 @@ export function ModalLancamento({
       let dataSalva = dados.data
       if (editando && original) {
         await atualizarLancamento(original.id, dados)
+        /* TRILHA NA EDICAO (pedido do dono, 14/12/2026): mudar o switch de
+           pago/recebido aqui dentro tambem precisa aparecer em Logs — antes so
+           as listas registravam. Grava DEPOIS do update, e a falha da trilha nao
+           desfaz a edicao: o dado e o que manda, entao o rastro e avisado. */
+        if (Boolean(dados.pago) !== Boolean(original.pago)) {
+          const tr = await marcarPago(
+            [
+              {
+                id: original.id,
+                descricao: dados.descricao,
+                valor: dados.valor,
+                data: dados.data,
+                tipo: dados.tipo,
+              },
+            ],
+            Boolean(dados.pago),
+            'edicao',
+          )
+          if (tr.logFalhas.length > 0) {
+            toast({
+              title: 'Marcacao gravada, mas a trilha nao registrou.',
+              description: tr.logFalhas[0],
+              variant: 'destructive',
+            })
+          }
+        }
       } else if (parcelando) {
         // Compra parcelada: o valor digitado é o TOTAL e todas as parcelas
         // nascem agora — 1ª na competência da compra, +1 mês cada, e o centavo
