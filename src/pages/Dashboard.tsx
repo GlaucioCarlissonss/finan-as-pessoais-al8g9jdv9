@@ -365,13 +365,16 @@ export default function Dashboard({ dados, mes, onMes, onEditar }: Props) {
               <span className="flex size-9 items-center justify-center rounded-full bg-emerald-100">
                 <Wallet aria-hidden="true" className="size-5 text-emerald-600" />
               </span>
-              <p className="text-xs font-medium text-slate-500">Saldo atual</p>
+              <p className="text-xs font-medium text-slate-500">Caixa (saldo em conta)</p>
             </div>
             <p className="mt-2 text-xl font-bold tabular-nums text-slate-900">
               {moeda(saldoAtual)}
             </p>
             <p className="mt-0.5 text-xs leading-tight text-slate-500">
-              só lançamentos pagos em conta
+              saldos iniciais + receitas pagas − despesas pagas
+            </p>
+            <p className="mt-0.5 text-xs leading-tight text-slate-400">
+              é caixa, não fatura: o cartão não entra aqui
             </p>
           </button>
         </Card>
