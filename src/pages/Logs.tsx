@@ -16,6 +16,12 @@
 
    A trilha é somente leitura por desenho: a coleção não permite update nem
    delete pelo app. Nem o próprio dono apaga histórico por aqui.
+
+   NOTA DE IMPLANTAÇÃO (14/12/2026): a primeira versão desta tela deixava
+   #root vazio em produção. Ela usava ícones do lucide-react (`Undo2`,
+   `ArrowUpCircle`, `Undo2`…) e, ao trocar por marcadores de texto simples, a tela
+   passou a renderizar. Regra que sobra daqui: nesta tela, nada que o build não
+   possa provar — texto e cor antes de ícone.
 */
 import { useEffect, useMemo, useState } from 'react'
 import { listarLogs, rotuloAcao, rotuloOrigem, dataHoraLog, type LogFinanceiro } from '@/lib/logs'
@@ -33,9 +39,30 @@ import {
 import { Skeleton } from '@/components/ui/skeleton'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
-import { ArrowDownCircle, ArrowUpCircle, History, Inbox, RefreshCw, Undo2 } from 'lucide-react'
 
 type Filtro = 'todas' | 'marcado_pago' | 'marcado_recebido' | 'desmarcado'
+
+/** Marcador da ação, sem ícone de biblioteca: bolinha colorida com a inicial. */
+function MarcaAcao({ acao }: { acao: LogFinanceiro['acao'] }) {
+  const desmarcou = acao === 'desmarcado'
+  const recebido = acao === 'marcado_recebido'
+  const letra = desmarcou ? '↺' : recebido ? '↑' : '↓'
+  return (
+    <span
+      aria-hidden="true"
+      className={cn(
+        'mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full text-sm font-bold',
+        desmarcou
+          ? 'bg-slate-100 text-slate-500'
+          : recebido
+            ? 'bg-emerald-100 text-emerald-700'
+            : 'bg-rose-100 text-rose-700',
+      )}
+    >
+      {letra}
+    </span>
+  )
+}
 
 export default function Logs() {
   const [logs, setLogs] = useState<LogFinanceiro[]>([])
@@ -94,20 +121,14 @@ export default function Logs() {
   return (
     <div className="space-y-4 p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <span className="flex size-9 items-center justify-center rounded-full bg-slate-200">
-            <History aria-hidden="true" className="size-5 text-slate-700" />
-          </span>
-          <div>
-            <h1 className="text-xl font-bold text-slate-900">Logs</h1>
-            <p className="text-xs text-slate-500">
-              Quem marcou pago/recebido, qual lançamento e quando
-            </p>
-          </div>
+        <div>
+          <h1 className="text-xl font-bold text-slate-900">Logs</h1>
+          <p className="text-xs text-slate-500">
+            Quem marcou pago/recebido, qual lançamento e quando
+          </p>
         </div>
         <Button variant="outline" size="sm" onClick={() => void carregar()} disabled={carregando}>
-          <RefreshCw aria-hidden="true" className={cn('size-4', carregando && 'animate-spin')} />
-          Atualizar
+          {carregando ? 'Carregando…' : 'Atualizar'}
         </Button>
       </div>
 
@@ -179,7 +200,6 @@ export default function Logs() {
             </div>
           ) : visiveis.length === 0 ? (
             <div className="flex flex-col items-center gap-2 py-10 text-center">
-              <Inbox aria-hidden="true" className="size-9 text-slate-300" />
               <p className="text-sm font-semibold text-slate-700">Nenhum registro</p>
               <p className="max-w-sm text-xs text-slate-500">
                 {logs.length === 0
@@ -189,48 +209,31 @@ export default function Logs() {
             </div>
           ) : (
             <ul role="list" className="divide-y divide-slate-100">
-              {visiveis.map((l) => {
-                const desmarcou = l.acao === 'desmarcado'
-                const recebido = l.acao === 'marcado_recebido'
-                const Icone = desmarcou ? Undo2 : recebido ? ArrowUpCircle : ArrowDownCircle
-                return (
-                  <li key={l.id} className="flex items-start gap-3 py-3">
-                    <span
-                      aria-hidden="true"
-                      className={cn(
-                        'mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full',
-                        desmarcou
-                          ? 'bg-slate-100 text-slate-500'
-                          : recebido
-                            ? 'bg-emerald-100 text-emerald-600'
-                            : 'bg-rose-100 text-rose-600',
-                      )}
-                    >
-                      <Icone className="size-4" />
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <p className="text-sm font-semibold text-slate-900">{rotuloAcao(l)}</p>
-                      <p className="truncate text-sm text-slate-700">
-                        {l.lancamento_descricao || 'Lançamento sem descrição'}
-                        {l.lancamento_valor ? (
-                          <span className="text-slate-500"> · {moeda(l.lancamento_valor)}</span>
-                        ) : null}
-                        {l.lancamento_data ? (
-                          <span className="text-slate-400">
-                            {' '}
-                            · competência {rotuloMes(l.lancamento_data.slice(0, 7))}
-                          </span>
-                        ) : null}
-                      </p>
-                      <p className="mt-0.5 text-xs text-slate-500">
-                        {dataHoraLog(l.created)} · {l.usuario_nome || l.usuario_email || 'usuário'}{' '}
-                        · {rotuloOrigem(l.origem)} ·{' '}
-                        {l.modo === 'lote' ? `lote de ${l.lote_tamanho}` : 'individual'}
-                      </p>
-                    </div>
-                  </li>
-                )
-              })}
+              {visiveis.map((l) => (
+                <li key={l.id} className="flex items-start gap-3 py-3">
+                  <MarcaAcao acao={l.acao} />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-semibold text-slate-900">{rotuloAcao(l)}</p>
+                    <p className="truncate text-sm text-slate-700">
+                      {l.lancamento_descricao || 'Lançamento sem descrição'}
+                      {l.lancamento_valor ? (
+                        <span className="text-slate-500"> · {moeda(l.lancamento_valor)}</span>
+                      ) : null}
+                      {l.lancamento_data ? (
+                        <span className="text-slate-400">
+                          {' '}
+                          · competência {rotuloMes(l.lancamento_data.slice(0, 7))}
+                        </span>
+                      ) : null}
+                    </p>
+                    <p className="mt-0.5 text-xs text-slate-500">
+                      {dataHoraLog(l.created)} · {l.usuario_nome || l.usuario_email || 'usuário'} ·{' '}
+                      {rotuloOrigem(l.origem)} ·{' '}
+                      {l.modo === 'lote' ? `lote de ${l.lote_tamanho}` : 'individual'}
+                    </p>
+                  </div>
+                </li>
+              ))}
             </ul>
           )}
         </CardContent>
