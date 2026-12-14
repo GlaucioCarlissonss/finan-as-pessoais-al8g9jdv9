@@ -30,6 +30,14 @@
    build verde não executa a página. Os três blocos desceram para depois de
    `filtrados`. Na mesma revisão foram declarados `saldoRealizado`, `criterio`
    e `efeitoPrevisto`, que os cards usavam e nunca existiam.
+
+   MARCAÇÃO PAGA/RECEBIDA NO CELULAR (pedido do dono, 14/12/2026): "registrar o
+   recebido e o pago em massa ou individual com múltiplas seleções ou um botão
+   simples sobre o título ou lista de títulos". A tabela de tela larga já tinha
+   checkbox e barra de lote, mas ela fica ESCONDIDA no celular (`hidden
+   md:block`) e o cartão do celular não tinha NENHUM checkbox — medido: 0.
+   Agora o cartão tem checkbox de seleção e um botão direto "Pago"/"Recebido"
+   de um toque, sem passar pela seleção.
 */
 import { useMemo, useState } from 'react'
 import { type DadosApp } from '@/hooks/useDados'
@@ -101,6 +109,10 @@ type LinhaProps = {
      ou marcar como pago de todos de um determinado cartão". */
   selecionado?: boolean
   onSelecionar?: (id: string) => void
+  /* Um toque marca aquele lançamento como pago/recebido, sem passar pela
+     seleção (pedido do dono, 14/12/2026: "um botão simples sobre o título ou
+     lista de títulos"). */
+  onMarcar?: (l: Lancamento) => void
 }
 
 /** Valor de ordenação de cada coluna. Texto vai em minúsculo sem acento. */
@@ -181,12 +193,18 @@ function CartaoLinha({
   podeEditar,
   selecionado = false,
   onSelecionar,
+  onMarcar,
 }: LinhaProps) {
   const cat = nomeCategoria(l, dados.categorias)
   const parcela = textoParcela(l.parcela_num, l.parcela_total)
   const totalCompra = valorTotalCompra(l)
   return (
-    <li className="rounded-xl border border-slate-200 bg-white p-3">
+    <li
+      className={cn(
+        'rounded-xl border bg-white p-3',
+        selecionado ? 'border-emerald-300 bg-emerald-50/40' : 'border-slate-200',
+      )}
+    >
       {/* A linha inteira abre o detalhe empilhado; os botões de ação ficam
           fora do botão (botão dentro de botão não é clicável). */}
       <button
@@ -249,8 +267,8 @@ function CartaoLinha({
         </dl>
       </button>
 
-      <div className="mt-2 flex items-center justify-between">
-        <div>
+      <div className="mt-2 flex items-center justify-between gap-2">
+        <div className="min-w-0">
           {!l.pago && (
             <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700">
               previsto
@@ -265,13 +283,44 @@ function CartaoLinha({
             </span>
           )}
         </div>
-        <CelulaAcoes
-          l={l}
-          cat={cat}
-          onEditar={onEditar}
-          onExcluir={onExcluir}
-          podeEditar={podeEditar}
-        />
+        <div className="flex shrink-0 items-center gap-1">
+          {/* MARCAÇÃO NO CELULAR (defeito medido 14/12/2026): o cartão tinha
+              ZERO checkboxes — a seleção múltipla e a barra de lote só existiam
+              na tabela de tela larga, que fica escondida no telefone. Quem usa
+              o app no celular (o dono) não conseguia marcar nada. */}
+          {onSelecionar && (
+            <input
+              type="checkbox"
+              className="size-5 accent-emerald-600"
+              checked={selecionado}
+              onChange={() => onSelecionar(l.id)}
+              aria-label={`Selecionar ${l.descricao || cat.nome} para marcar como ${
+                l.tipo === 'receita' ? 'recebido' : 'pago'
+              }`}
+            />
+          )}
+          {/* BOTÃO DIRETO: um toque resolve, sem passar pela seleção. */}
+          {onMarcar && !l.pago && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-8 px-2 text-xs"
+              aria-label={`Marcar ${l.descricao || cat.nome} como ${
+                l.tipo === 'receita' ? 'recebido' : 'pago'
+              }`}
+              onClick={() => onMarcar(l)}
+            >
+              {l.tipo === 'receita' ? 'Recebido' : 'Pago'}
+            </Button>
+          )}
+          <CelulaAcoes
+            l={l}
+            cat={cat}
+            onEditar={onEditar}
+            onExcluir={onExcluir}
+            podeEditar={podeEditar}
+          />
+        </div>
       </div>
     </li>
   )
@@ -326,6 +375,7 @@ function LinhaTabela({
   podeEditar,
   selecionado = false,
   onSelecionar,
+  onMarcar,
 }: LinhaProps) {
   const cat = nomeCategoria(l, dados.categorias)
   const parcela = textoParcela(l.parcela_num, l.parcela_total)
@@ -422,13 +472,28 @@ function LinhaTabela({
         {l.tipo === 'receita' ? '+' : '−'} {moeda(l.valor)}
       </td>
       <td className="whitespace-nowrap py-1.5 pl-1 text-right">
-        <CelulaAcoes
-          l={l}
-          cat={cat}
-          onEditar={onEditar}
-          onExcluir={onExcluir}
-          podeEditar={podeEditar}
-        />
+        <div className="flex items-center justify-end gap-1">
+          {onMarcar && !l.pago && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-7 px-1.5 text-[11px] text-emerald-700 hover:text-emerald-800"
+              aria-label={`Marcar ${l.descricao || cat.nome} como ${
+                l.tipo === 'receita' ? 'recebido' : 'pago'
+              }`}
+              onClick={() => onMarcar(l)}
+            >
+              {l.tipo === 'receita' ? 'Recebido' : 'Pago'}
+            </Button>
+          )}
+          <CelulaAcoes
+            l={l}
+            cat={cat}
+            onEditar={onEditar}
+            onExcluir={onExcluir}
+            podeEditar={podeEditar}
+          />
+        </div>
       </td>
     </tr>
   )
@@ -444,6 +509,7 @@ function Tabela({
   podeEditar,
   selecionados,
   onSelecionar,
+  onMarcar,
 }: {
   lista: Lancamento[]
   vazio: string
@@ -454,6 +520,7 @@ function Tabela({
   podeEditar: boolean
   selecionados?: Set<string>
   onSelecionar?: (id: string) => void
+  onMarcar?: (l: Lancamento) => void
 }) {
   const [ordem, setOrdem] = useState<Ordem>({ coluna: 'consumo', desc: false })
 
@@ -492,6 +559,7 @@ function Tabela({
             podeEditar={podeEditar}
             selecionado={selecionados?.has(l.id) ?? false}
             onSelecionar={onSelecionar}
+            onMarcar={onMarcar}
           />
         ))}
       </ul>
@@ -585,6 +653,7 @@ function Tabela({
                 podeEditar={podeEditar}
                 selecionado={selecionados?.has(l.id) ?? false}
                 onSelecionar={onSelecionar}
+                onMarcar={onMarcar}
               />
             ))}
           </tbody>
@@ -628,6 +697,25 @@ export default function Lancamentos({ dados, mes, onMes, podeEditar = true }: Pr
       else novo.add(id)
       return novo
     })
+  }
+
+  /* MARCAÇÃO INDIVIDUAL com um toque (pedido do dono, 14/12/2026: "um botão
+     simples sobre o título ou lista de títulos"). Grava só aquele lançamento e
+     recarrega; em caso de falha a mensagem diz qual e por quê, em vez de sumir
+     sem avisar. */
+  async function marcarUm(l: Lancamento) {
+    if (l.pago) return
+    const r = await atualizarParcelas([l.id], { pago: true })
+    if (r.falhas.length === 0) {
+      setAvisoLote(
+        `"${l.descricao || 'Lançamento'}" marcado como ${l.tipo === 'receita' ? 'recebido' : 'pago'}.`,
+      )
+    } else {
+      setAvisoLote(
+        `Não foi possível marcar "${l.descricao || 'lançamento'}": ${r.falhas[0] || 'erro desconhecido'}`,
+      )
+    }
+    await recarregar()
   }
 
   /* CONFIRMAÇÃO com quantidade e valor; nada é gravado antes do "Marcar". */
@@ -974,7 +1062,12 @@ export default function Lancamentos({ dados, mes, onMes, podeEditar = true }: Pr
       {avisoLote && (
         <p
           role="status"
-          className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900"
+          className={cn(
+            'rounded-lg border px-3 py-2 text-xs',
+            avisoLote.startsWith('Não foi possível')
+              ? 'border-rose-200 bg-rose-50 text-rose-900'
+              : 'border-emerald-200 bg-emerald-50 text-emerald-900',
+          )}
         >
           {avisoLote}{' '}
           <button type="button" className="underline" onClick={() => setAvisoLote('')}>
@@ -1001,6 +1094,7 @@ export default function Lancamentos({ dados, mes, onMes, podeEditar = true }: Pr
             onExcluir={setExcluir}
             selecionados={selecionados}
             onSelecionar={alternarSelecao}
+            onMarcar={marcarUm}
           />
 
           <h2 className="mb-1 mt-6 text-sm font-semibold text-slate-700">
@@ -1020,6 +1114,7 @@ export default function Lancamentos({ dados, mes, onMes, podeEditar = true }: Pr
             onExcluir={setExcluir}
             selecionados={selecionados}
             onSelecionar={alternarSelecao}
+            onMarcar={marcarUm}
           />
         </CardContent>
       </Card>
