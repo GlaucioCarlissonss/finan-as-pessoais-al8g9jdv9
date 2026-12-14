@@ -59,6 +59,15 @@ export type ResumoAnual = {
   devolucoesMes: number[]
   despesasMes: number[]
   saldoMes: number[]
+  /**
+   * CAIXA ACUMULADO no fim de cada mês (ordem do dono, 14/12/2026: "o valor
+   * positivo precisa refletir no mês seguinte"). É o acumulado do mês anterior
+   * + o resultado do mês. Mês negativo derruba o acumulado, não zera.
+   */
+  caixaMes: number[]
+  /** Caixa no INÍCIO do ano: saldos iniciais das contas + resultado de tudo
+   *  que veio antes do ano escolhido. */
+  caixaInicial: number
   fontesRenda: FonteAnual[]
   fontesDevolucoes: FonteAnual[]
   fontesDespesas: FonteAnual[]

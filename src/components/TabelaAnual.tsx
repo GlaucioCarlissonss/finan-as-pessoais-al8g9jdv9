@@ -481,6 +481,35 @@ export function TabelaAnual({
             natureza="saldo"
             onCelula={onCelula}
           />
+
+          {/* CAIXA ACUMULADO (ordem do dono, 14/12/2026): "o valor positivo precisa
+              refletir no mês seguinte, seja positivo ou negativo, e tem que estar
+              explícito que se trata do valor de caixa".
+              Cada coluna é o caixa no FIM daquele mês, já com o resultado dele —
+              o positivo (ou negativo) de um mês carrega para o próximo. É um SALDO,
+              não um total do ano: por isso a coluna Total traz o caixa no fim de
+              dezembro, que é o que existe em caixa, e não a soma dos 12. */}
+          <LinhaTotal
+            titulo="Caixa acumulado (fim do mês)"
+            valores={anual.caixaMes}
+            total={anual.caixaMes[11] ?? anual.caixaInicial}
+            cor={corSaldo}
+            destaque="bg-emerald-50"
+            natureza="saldo"
+            onCelula={onCelula}
+          />
+
+          {/* TOTAL GERAL da renda: sem esta linha a pessoa vê o total de despesas
+              e de resultado, mas nunca o de receita no ano. */}
+          <LinhaTotal
+            titulo="Total de renda"
+            valores={anual.rendaMes}
+            total={anual.renda}
+            cor={corRenda}
+            destaque="bg-emerald-50/60"
+            natureza="renda"
+            onCelula={onCelula}
+          />
         </tbody>
       </table>
     </div>

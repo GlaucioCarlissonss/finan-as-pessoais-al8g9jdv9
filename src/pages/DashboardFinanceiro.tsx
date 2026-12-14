@@ -9,6 +9,11 @@
    R$ 12.661,59 (bruta 20.537,63 menos 5.347,22 de créditos).
    Quem soma é resumoPeriodo(), em `@/lib/ajustes`; esta tela só exibe.
 
+   TOTAL GERAL DO PERÍODO (pedido do dono, 14/12/2026): "na tela de Dashboard não
+   mostra o total geral das despesas separadas e receitas. E no final gostaria de
+   ter a receita total − a despesa total". A faixa `totaisDoMes` escreve a conta
+   na ordem em que ela é lida.
+
    SANFONA DE DESPESAS POR FONTE: no CARTÃO o total é líquido (despesas −
    créditos do mesmo cartão no mês) e a lista traz os créditos abatendo; na
    CONTA é bruto. A soma das fontes fecha com o card de Despesas.
@@ -43,7 +48,7 @@ import { TabelaAnual, MatrizSkeleton, type CelulaAnual } from '@/components/Tabe
 import { PilhaLancamentos } from '@/components/PilhaLancamentos'
 import { PilhaInfo, type ItemInfo } from '@/components/PilhaInfo'
 import { Button } from '@/components/ui/button'
-import { Card } from '@/components/ui/card'
+import { Card, CardContent } from '@/components/ui/card'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import {
   Select,
@@ -55,6 +60,7 @@ import {
 import { Skeleton } from '@/components/ui/skeleton'
 import { Inbox } from 'lucide-react'
 import { listar, listarLancamentos } from '@/lib/dados'
+import { cn } from '@/lib/utils'
 import type { Cartao, Categoria, Conta, Lancamento } from '@/lib/dados'
 
 type Catalogo = {
@@ -389,6 +395,46 @@ export default function DashboardFinanceiro() {
     </div>
   )
 
+  /* TOTAL GERAL do período (pedido do dono, 14/12/2026): "na tela de Dashboard
+     não mostra o total geral das despesas separadas e receitas. E no final
+     gostaria de ter a receita total − a despesa total". Os três números na
+     ordem da conta, para a subtração ser lida, não deduzida. */
+  const totaisDoMes = (
+    <Card>
+      <CardContent className="flex flex-col gap-3 py-4 sm:flex-row sm:items-end sm:justify-between">
+        <div className="flex flex-wrap items-end gap-x-6 gap-y-3">
+          <div>
+            <p className="text-xs font-medium text-slate-500">Receita total</p>
+            <p className="text-xl font-bold tabular-nums text-emerald-600">{moeda(renda)}</p>
+          </div>
+          <p className="pb-1 text-lg font-bold text-slate-300">−</p>
+          <div>
+            <p className="text-xs font-medium text-slate-500">
+              Despesa total <span className="font-normal">(já sem o abatimento da fatura)</span>
+            </p>
+            <p className="text-xl font-bold tabular-nums text-rose-600">{moeda(despesas)}</p>
+          </div>
+          <p className="pb-1 text-lg font-bold text-slate-300">=</p>
+          <div>
+            <p className="text-xs font-medium text-slate-500">Resultado</p>
+            <p
+              className={cn(
+                'text-xl font-bold tabular-nums',
+                resultado >= 0 ? 'text-emerald-700' : 'text-rose-700',
+              )}
+            >
+              {moeda(resultado)}
+            </p>
+          </div>
+        </div>
+        <p className="max-w-xs text-[11px] leading-tight text-slate-500">
+          {rotuloEscopo}: receita total − despesa total = resultado. É o mesmo número dos cards
+          acima — aqui escrito como conta.
+        </p>
+      </CardContent>
+    </Card>
+  )
+
   /* Rótulo do critério: este painel conta o mês inteiro e o diz; o número
      "só pagos" fica à vista — e CLICÁVEL — para o outro número não parecer
      errado e para o dono poder abrir o detalhamento dele também. */
@@ -419,7 +465,12 @@ export default function DashboardFinanceiro() {
               },
               {
                 rotulo: 'Despesas pagas',
-                valor: `− ${moeda(listaPagos.filter((l) => daNatureza(l, 'despesas')).reduce((s, l) => s + l.valor, 0) - listaPagos.filter((l) => ehCreditoDeFatura(l)).reduce((s, l) => s + l.valor, 0))}`,
+                valor: `− ${moeda(
+                  listaPagos
+                    .filter((l) => daNatureza(l, 'despesas'))
+                    .reduce((s, l) => s + l.valor, 0) -
+                    listaPagos.filter((l) => ehCreditoDeFatura(l)).reduce((s, l) => s + l.valor, 0),
+                )}`,
                 cor: 'despesa',
                 total: -(
                   listaPagos
@@ -561,6 +612,8 @@ export default function DashboardFinanceiro() {
               {cartoesResumo(true)}
             </div>
           )}
+
+          {!carregando && totaisDoMes}
 
           {!carregando && faixaCriterio}
 

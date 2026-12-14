@@ -345,6 +345,34 @@ export function useFinanceiroGrid(): EstadoGrid {
     const renda = rendaMes.reduce((s, v) => s + v, 0)
     const devolucoes = devolucoesMes.reduce((s, v) => s + v, 0)
     const despesas = despesasMes.reduce((s, v) => s + v, 0)
+    const saldoMes = rendaMes.map((r, i) => r - despesasMes[i] + devolucoesMes[i])
+    /* CAIXA ACUMULADO (ordem do dono, 14/12/2026: "o valor positivo precisa
+       refletir no mês seguinte, seja positivo ou negativo, e tem que estar
+       explícito que se trata do valor de caixa").
+       Regra: caixa do mês = caixa do mês anterior + resultado do mês. O sinal
+       carrega — um mês negativo derruba o acumulado e ele continua de lá para
+       o mês seguinte.
+       Caixa no início do ano = saldos iniciais das contas + resultado de TUDO
+       que veio antes do ano escolhido. Assim o acumulado não recomeça do zero
+       quando a tela troca de ano. */
+    const caixaInicial =
+      Math.round(
+        (contas.reduce((s, c) => s + (c.saldo_inicial || 0), 0) +
+          lancamentos
+            .filter((l) => l.data.slice(0, 4) < ano)
+            .reduce(
+              (s, l) =>
+                s + (l.tipo === 'despesa' ? -l.valor : ehCreditoDeFatura(l) ? l.valor : l.valor),
+              0,
+            )) *
+          100,
+      ) / 100
+    const caixaMes: number[] = []
+    let acumulado = caixaInicial
+    for (let i = 0; i < 12; i++) {
+      acumulado = Math.round((acumulado + saldoMes[i]) * 100) / 100
+      caixaMes.push(acumulado)
+    }
     return {
       renda,
       devolucoes,
@@ -354,12 +382,14 @@ export function useFinanceiroGrid(): EstadoGrid {
       rendaMes,
       devolucoesMes,
       despesasMes,
-      saldoMes: rendaMes.map((r, i) => r - despesasMes[i] + devolucoesMes[i]),
+      saldoMes,
+      caixaMes,
+      caixaInicial,
       fontesRenda: montar(rendaAno),
       fontesDevolucoes: montar(devolucoesAno),
       fontesDespesas: montar(despesasAno),
     }
-  }, [doAno, contas, cartoes, categorias])
+  }, [doAno, contas, cartoes, categorias, lancamentos, ano])
 
   const estadoAnual: EstadoGrid['estado'] = erro
     ? 'erro'

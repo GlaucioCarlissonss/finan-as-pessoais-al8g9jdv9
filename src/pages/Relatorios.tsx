@@ -67,6 +67,70 @@ const CORES_GRAFICO = [
 
 type Natureza = 'renda' | 'devolucao' | 'despesa'
 
+/**
+ * DESPESAS LÍQUIDAS POR CATEGORIA (ordem do dono, 14/12/2026: "Abata").
+ *
+ * O crédito de fatura (estorno/desconto) abate a despesa que ele devolveu. Até
+ * aqui a pizza somava a despesa BRUTA e mostrava R$ 20.537,63 enquanto o card
+ * logo acima dizia R$ 15.190,41 — dois números na mesma tela, sem explicação.
+ *
+ * A regra é a mesma do resto do app (`despesasLiquidas()`): despesas − créditos.
+ * O crédito abate a fatia da SUA categoria; quando a categoria do crédito não
+ * tem despesa no período, ele abate "Sem categoria" (é onde os 26 estornos de
+ * dez/2026 estão, exatamente por não terem categoria).
+ *
+ * A soma das fatias continua sendo exatamente o total líquido, porque cada
+ * crédito é subtraído uma vez só — o que muda é onde ele aparece, não o quanto.
+ */
+function abaterCreditos(fatias: Fatia[], creditos: import('@/lib/dados').Lancamento[]): Fatia[] {
+  if (creditos.length === 0) return fatias
+  const porChave = new Map(fatias.map((f) => [f.chave, f]))
+  const semCategoria = porChave.get('sem')
+  for (const c of creditos) {
+    let alvo = porChave.get(c.categoria_id || 'sem')
+    /* Sem categoria própria com despesa: o crédito cai em "Sem categoria". */
+    if (!alvo) alvo = semCategoria
+    if (!alvo) {
+      alvo = {
+        chave: 'sem',
+        nome: 'Sem categoria',
+        valor: 0,
+        cor: '#94a3b8',
+        agrupadas: 1,
+        lista: [],
+        abatido: 0,
+        creditos: [],
+      }
+      porChave.set('sem', alvo)
+      fatias.push(alvo)
+    }
+    alvo.valor -= c.valor
+    alvo.abatido = (alvo.abatido || 0) + c.valor
+    alvo.creditos = [...(alvo.creditos || []), c]
+  }
+  /* Reordena e reagrupa com os valores já líquidos. */
+  return agruparEmDez(fatias)
+}
+
+/** As 10 maiores fatias; o resto vira "Outros" (a lista inteira vai junto). */
+function agruparEmDez(fatias: Fatia[]): Fatia[] {
+  const ordenadas = fatias.slice().sort((a, b) => b.valor - a.valor)
+  if (ordenadas.length <= 10) return ordenadas
+  const topo = ordenadas.slice(0, 9)
+  const resto = ordenadas.slice(9)
+  topo.push({
+    chave: 'outros',
+    nome: `Outros (${resto.length} categorias)`,
+    valor: resto.reduce((s, f) => s + f.valor, 0),
+    cor: '#94a3b8',
+    agrupadas: resto.length,
+    lista: resto.flatMap((f) => f.lista),
+    abatido: resto.reduce((s, f) => s + (f.abatido || 0), 0),
+    creditos: resto.flatMap((f) => f.creditos || []),
+  })
+  return topo
+}
+
 type Fatia = {
   chave: string
   nome: string
@@ -75,6 +139,10 @@ type Fatia = {
   /** Quantas categorias a fatia agrupa (a fatia "Outros" agrupa várias). */
   agrupadas: number
   lista: import('@/lib/dados').Lancamento[]
+  /** Só em DESPESAS: quanto de crédito de fatura a categoria recebeu. */
+  abatido?: number
+  /** Só em DESPESAS: os créditos que abateram esta categoria. */
+  creditos?: import('@/lib/dados').Lancamento[]
 }
 
 /** Qual número está aberto na pilha desta tela. */
@@ -108,6 +176,11 @@ export default function Relatorios({ dados, mes, onMes }: Props) {
   )
 
   const totais = useMemo(() => totaisDoPeriodo(noPeriodo), [noPeriodo])
+
+  /* Total de despesas LÍQUIDO do período (despesas − créditos de fatura). É o
+     número que a pizza e o "% do total" usam desde 14/12/2026, para a tela ter
+     UM total de despesas e não dois (bruto no gráfico, líquido no card). */
+  const totalDespLiq = Math.round((totais.despesas - totais.devolucoes) * 100) / 100
 
   const porNatureza = useMemo(() => {
     const separar = (n: Natureza) =>
@@ -149,22 +222,10 @@ export default function Relatorios({ dados, mes, onMes }: Props) {
           })
         }
       }
-      const ordenadas = [...mapa.values()].sort((a, b) => b.valor - a.valor)
-      if (ordenadas.length <= 10) return ordenadas
-      const topo = ordenadas.slice(0, 9)
-      const resto = ordenadas.slice(9)
-      const total = resto.reduce((s, f) => s + f.valor, 0)
-      topo.push({
-        chave: 'outros',
-        nome: `Outros (${resto.length} categorias)`,
-        valor: total,
-        cor: '#94a3b8',
-        agrupadas: resto.length,
-        lista: resto.flatMap((f) => f.lista),
-      })
-      return topo
+      return agruparEmDez([...mapa.values()])
     }
-    return { renda: montar('renda'), devolucao: montar('devolucao'), despesa: montar('despesa') }
+    const despesa = abaterCreditos(montar('despesa'), porNatureza.devolucao)
+    return { renda: montar('renda'), devolucao: montar('devolucao'), despesa }
   }, [porNatureza, categorias])
 
   /* Evolução: um ponto por dia (escopo mês) ou por mês (escopo ano), cada um
@@ -283,9 +344,13 @@ export default function Relatorios({ dados, mes, onMes }: Props) {
     return lista.find((f) => f.chave === alvo.chave) || null
   }, [alvo, fatias])
 
+  /* Se a fatia tem crédito de fatura abatido, o detalhamento mostra as duas
+     linhas que formam o número: a despesa lançada (bruta) e o abatimento. Sem
+     isso a pessoa abriria "Sem categoria", somaria as linhas e não chegaria no
+     número da fatia — que agora é LÍQUIDO (ordem de 14/12/2026). */
   const itensFatia = useMemo<ItemInfo[]>(() => {
     if (!fatiaAberta) return []
-    return fatiaAberta.lista
+    const itens: ItemInfo[] = fatiaAberta.lista
       .slice()
       .sort((a, b) => b.valor - a.valor)
       .map((l) => ({
@@ -298,6 +363,19 @@ export default function Relatorios({ dados, mes, onMes }: Props) {
         modo: 'sem' as const,
         rotuloAbrir: `Ver os detalhes de ${l.descricao || 'lançamento'}`,
       }))
+    for (const c of fatiaAberta.creditos || []) {
+      itens.push({
+        rotulo: `− ${c.descricao || 'Crédito de fatura'}`,
+        valor: `− ${moeda(c.valor)}`,
+        cor: 'receita' as const,
+        nota: `${c.data.slice(8, 10)}/${c.data.slice(5, 7)}/${c.data.slice(0, 4)} · abatimento da fatura`,
+        lista: [c],
+        total: c.valor,
+        modo: 'sem' as const,
+        rotuloAbrir: `Ver os detalhes de ${c.descricao || 'crédito'}`,
+      })
+    }
+    return itens
   }, [fatiaAberta])
 
   function exportarCsv() {
@@ -432,7 +510,7 @@ export default function Relatorios({ dados, mes, onMes }: Props) {
         <GraficoPizza
           titulo="Despesas por categoria"
           natureza="despesa"
-          total={totais.despesas}
+          total={totalDespLiq}
           dados={fatias.despesa}
           onAbrir={(chave) => setAlvo({ tipo: 'fatia', natureza: 'despesa', chave })}
         />
