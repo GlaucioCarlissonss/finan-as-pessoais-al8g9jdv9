@@ -51,7 +51,7 @@ function textoTela(o: string): string {
 
 function quando(iso: string): string {
   if (!iso) return ''
-  const d = new Date(iso.indexOf('T') >= 0 ? iso : iso.replace(' ', 'T') + 'Z')
+  const d = new Date(iso.replace(' ', 'T').replace('Z', '') + 'Z')
   if (isNaN(d.getTime())) return iso
   const dia = String(d.getDate()).padStart(2, '0')
   const mes = String(d.getMonth() + 1).padStart(2, '0')

@@ -18,11 +18,24 @@
  * de trás nunca é desmontada nem navegada). Cada fechamento desmonta SÓ a
  * camada de cima.
  *
+ * MARCAÇÃO PAGA/RECEBIDO AQUI DENTRO (ordem do dono, 14/12/2026): "Em todas as
+ * telas... coloque o botão conforme a da tela de editar lançamento ativando ou
+ * desativando o recebimento/pagamento do lançamento em questão, e também no topo
+ * de cada lista apresentar múltiplas seleção para ativar e desativar o
+ * recebimento".
+ *   · cada linha, ao abrir, traz o MESMO switch da edição (ligado = efetivado);
+ *   · o topo da lista tem a ação em massa: marca ou volta para previsto os itens
+ *     em aberto daquela lista, com confirmação e contagem;
+ *   · toda passagem grava a trilha em `logs_financeiro`, com a tela de origem.
+ * Como esta pilha é a usada pelo Início, pelo Dashboard Financeiro e por
+ * Relatórios, o controle é o mesmo nas três — não há versão "de cada tela".
+ *
  * Usado por Início, Lançamentos, Cartões, Relatórios e Contas — uma lista só,
  * para o comportamento ser o mesmo em todo lugar.
  */
 import { useEffect, useMemo, useState } from 'react'
-import type { Cartao, Categoria, Conta, Lancamento } from '@/lib/dados'
+import { marcarPago, type Cartao, type Categoria, type Conta, type Lancamento } from '@/lib/dados'
+import { type OrigemLog } from '@/lib/logs'
 import { moeda, rotuloData, rotuloMes } from '@/lib/format'
 import { diaDoConsumo, textoParcela, valorTotalCompra } from '@/lib/competencia'
 import { mesFatura } from '@/lib/fatura'
@@ -32,6 +45,8 @@ import { DetalheLancamento } from '@/components/DetalheLancamento'
 import { ModalLancamento } from '@/components/ModalLancamento'
 import { nomeCategoria, nomeDestino } from '@/components/pecas'
 import { Input } from '@/components/ui/input'
+import { Switch } from '@/components/ui/switch'
+import { Button } from '@/components/ui/button'
 
 export type ModoSoma = 'com' | 'sem' | 'cartao'
 
@@ -58,6 +73,8 @@ export type PilhaProps = {
   /** Todos os lançamentos do dono (o modal de edição precisa das irmãs). */
   lancamentos?: Lancamento[]
   podeEditar?: boolean
+  /** Tela de origem, gravada na trilha de cada marcação. */
+  origem?: OrigemLog
   /**
    * Abre já no nível 2, com o único item da lista (usado por "últimos
    * lançamentos", onde clicar numa linha é pedir o detalhe dela).
@@ -90,6 +107,7 @@ export function PilhaLancamentos({
   cartoes,
   lancamentos,
   podeEditar = true,
+  origem = 'inicio',
   abrirDetalhe = false,
   profundidadeBase = 1,
   onSalvo,
@@ -98,6 +116,8 @@ export function PilhaLancamentos({
   const [detalhe, setDetalhe] = useState<Lancamento | null>(null)
   const [editando, setEditando] = useState<Lancamento | null>(null)
   const [busca, setBusca] = useState('')
+  const [aviso, setAviso] = useState('')
+  const [gravando, setGravando] = useState(false)
 
   /* Abrir direto no detalhe (item único). */
   useEffect(() => {
@@ -112,6 +132,7 @@ export function PilhaLancamentos({
       setDetalhe(null)
       setEditando(null)
       setBusca('')
+      setAviso('')
     }
   }, [aberta])
 
@@ -130,6 +151,11 @@ export function PilhaLancamentos({
     )
   }, [lista, busca])
 
+  /* Alvos da ação em massa: os itens em aberto da lista inteira (não só da
+     busca), porque "marcar tudo" é sobre a lista que a pessoa abriu. */
+  const emAberto = useMemo(() => lista.filter((l) => !l.pago), [lista])
+  const jaPagos = useMemo(() => lista.filter((l) => l.pago), [lista])
+
   const somas = useMemo(() => {
     const com = lista.reduce((s, l) => s + (l.tipo === 'receita' ? l.valor : -l.valor), 0)
     const sem = lista.reduce((s, l) => s + l.valor, 0)
@@ -143,6 +169,60 @@ export function PilhaLancamentos({
     }
   }, [lista, ajuste])
 
+  /* Marca/desmarca em massa a partir do topo da lista. Grava a trilha de cada
+     item e recarrega a tela de trás. */
+  async function emMassa(pago: boolean) {
+    const alvos = pago ? emAberto : jaPagos
+    if (alvos.length === 0) return
+    setGravando(true)
+    setAviso('')
+    const r = await marcarPago(
+      alvos.map((l) => ({
+        id: l.id,
+        descricao: l.descricao,
+        valor: l.valor,
+        data: l.data,
+        tipo: l.tipo,
+      })),
+      pago,
+      origem,
+    )
+    setGravando(false)
+    const partes: string[] = []
+    if (r.gravadas > 0) {
+      partes.push(
+        pago
+          ? `${r.gravadas} marcado(s) como pago(s)/recebido(s)`
+          : `${r.gravadas} voltaram para previsto`,
+      )
+    }
+    if (r.falhas.length > 0) partes.push(`${r.falhas.length} falhou(ram): ${r.falhas[0]}`)
+    if (r.logFalhas.length > 0) partes.push(`a trilha de ${r.logFalhas.length} não gravou`)
+    setAviso(partes.join(' · '))
+    onSalvo?.()
+  }
+
+  /* Marca/desmarca UM lançamento pelo switch, dentro da lista. */
+  async function alternarUm(l: Lancamento, pago: boolean) {
+    setAviso('')
+    const r = await marcarPago(
+      [{ id: l.id, descricao: l.descricao, valor: l.valor, data: l.data, tipo: l.tipo }],
+      pago,
+      origem,
+    )
+    if (r.falhas.length > 0) setAviso(`Não foi possível gravar: ${r.falhas[0]}`)
+    else if (r.logFalhas.length > 0) setAviso(`Gravado, mas a trilha não registrou.`)
+    else
+      setAviso(
+        `"${l.descricao || 'Lançamento'}" ${
+          pago
+            ? `marcado como ${l.tipo === 'receita' ? 'recebido' : 'pago'}`
+            : 'voltou para previsto'
+        }.`,
+      )
+    onSalvo?.()
+  }
+
   if (!aberta) return null
 
   const ordem: ModoSoma[] = [
@@ -155,9 +235,6 @@ export function PilhaLancamentos({
 
   const contexto =
     subtitulo ?? legenda ?? `${lista.length} ${lista.length === 1 ? 'lançamento' : 'lançamentos'}`
-
-  /* Esconder a lista quando o detalhe já está aberto por cima em "item único"
-     seria perder o nível 1; em vez disso a camada continua montada atrás. */
 
   return (
     <>
@@ -189,6 +266,45 @@ export function PilhaLancamentos({
             <span className="text-slate-500">Saldo inicial das contas</span>
             <span className="font-semibold tabular-nums text-slate-700">{moeda(ajuste)}</span>
           </div>
+        )}
+
+        {/* TOPO DA LISTA: ação em massa, com contagem. É o que o dono pediu em
+            14/12/2026 para "cada lista". Grava a trilha item a item. */}
+        {podeEditar && (emAberto.length > 0 || jaPagos.length > 0) && (
+          <div className="mb-2 flex flex-wrap items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50/60 px-2 py-2">
+            {emAberto.length > 0 ? (
+              <Button
+                size="sm"
+                className="h-8 bg-emerald-600 text-xs hover:bg-emerald-700"
+                disabled={gravando}
+                onClick={() => void emMassa(true)}
+              >
+                {gravando ? 'Gravando…' : `Marcar os ${emAberto.length} em aberto`}
+              </Button>
+            ) : (
+              <span className="text-xs text-slate-600">Tudo efetivado nesta lista.</span>
+            )}
+            {jaPagos.length > 0 && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-8 text-xs"
+                disabled={gravando}
+                onClick={() => void emMassa(false)}
+              >
+                Voltar {jaPagos.length} para previsto
+              </Button>
+            )}
+          </div>
+        )}
+
+        {aviso && (
+          <p
+            role="status"
+            className="mb-2 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs text-slate-700"
+          >
+            {aviso}
+          </p>
         )}
 
         {lista.length > 6 && (
@@ -242,6 +358,24 @@ export function PilhaLancamentos({
                         {parcela && (
                           <span className="mt-1 inline-flex">
                             <BarraParcela num={l.parcela_num} total={l.parcela_total} />
+                          </span>
+                        )}
+                        {/* O MESMO switch da tela de edição, dentro da lista. */}
+                        {podeEditar && !ehCredito && (
+                          <span className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-2 py-1.5">
+                            <span className="text-xs font-medium text-slate-700">
+                              {l.tipo === 'receita' ? 'Recebido' : 'Pago'}
+                              <span className="block text-[11px] font-normal text-slate-500">
+                                {l.pago ? 'efetivado' : 'previsto'}
+                              </span>
+                            </span>
+                            <Switch
+                              checked={Boolean(l.pago)}
+                              onCheckedChange={(v) => void alternarUm(l, v)}
+                              aria-label={`${l.tipo === 'receita' ? 'Recebido' : 'Pago'} de ${
+                                l.descricao || cat.nome
+                              }`}
+                            />
                           </span>
                         )}
                       </>

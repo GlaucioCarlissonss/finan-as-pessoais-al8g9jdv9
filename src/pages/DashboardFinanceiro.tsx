@@ -664,6 +664,7 @@ export default function DashboardFinanceiro() {
 
       {/* Pilha 2: a lista que forma o número (e o detalhe e a edição por cima). */}
       <PilhaLancamentos
+        origem="dashboard_financeiro"
         aberta={alvo?.tipo === 'lista'}
         titulo={alvo?.tipo === 'lista' ? alvo.titulo : ''}
         subtitulo={alvo?.tipo === 'lista' ? alvo.subtitulo : undefined}
@@ -681,6 +682,7 @@ export default function DashboardFinanceiro() {
 
       {/* Pilha 3: um lançamento específico, aberto direto no detalhe. */}
       <PilhaLancamentos
+        origem="dashboard_financeiro"
         aberta={alvo?.tipo === 'lancamento'}
         titulo="Lançamento"
         lista={

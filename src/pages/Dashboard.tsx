@@ -662,6 +662,7 @@ export default function Dashboard({ dados, mes, onMes, onEditar }: Props) {
         contas={contas}
         cartoes={cartoes}
         lancamentos={lancamentos}
+        origem="inicio"
         onSalvo={dados.recarregar}
         onFechar={() => setPainel(null)}
       />
