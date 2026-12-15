@@ -345,7 +345,8 @@ function LinhaTotal({
   onCelula,
 }: {
   titulo: string
-  valores: number[]
+  /** null = mês sem dado próprio na linha (ex.: acumulado antes do 1º mês com lançamentos) — mostra "—". */
+  valores: Array<number | null>
   total: number
   cor: (v: number) => string
   destaque?: string
@@ -357,23 +358,32 @@ function LinhaTotal({
       <th scope="row" className="min-w-0 truncate bg-inherit px-2 py-2 text-left text-xs">
         {titulo}
       </th>
-      {valores.map((v, i) => (
-        <td key={MESES_MAIUSCULO[i]} className="p-0 text-right">
-          <button
-            type="button"
-            onClick={() => onCelula?.({ natureza, indiceMes: i, valor: v })}
-            title={`${titulo} em ${MESES_MAIUSCULO[i]}: ${moeda(v)}`}
-            aria-label={`Ver ${moeda(v)} de ${titulo} em ${MESES_MAIUSCULO[i]}`}
-            aria-haspopup="dialog"
-            className={cn(
-              'min-h-[36px] w-full whitespace-nowrap px-0.5 py-2 text-right text-[11px] tabular-nums hover:bg-white/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
-              cor(v),
-            )}
+      {valores.map((v, i) =>
+        v === null ? (
+          <td
+            key={MESES_MAIUSCULO[i]}
+            className="text-right text-[11px] tabular-nums text-slate-300"
           >
-            {moedaCelula(v)}
-          </button>
-        </td>
-      ))}
+            —
+          </td>
+        ) : (
+          <td key={MESES_MAIUSCULO[i]} className="p-0 text-right">
+            <button
+              type="button"
+              onClick={() => onCelula?.({ natureza, indiceMes: i, valor: v })}
+              title={`${titulo} em ${MESES_MAIUSCULO[i]}: ${moeda(v)}`}
+              aria-label={`Ver ${moeda(v)} de ${titulo} em ${MESES_MAIUSCULO[i]}`}
+              aria-haspopup="dialog"
+              className={cn(
+                'min-h-[36px] w-full whitespace-nowrap px-0.5 py-2 text-right text-[11px] tabular-nums hover:bg-white/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+                cor(v),
+              )}
+            >
+              {moedaCelula(v)}
+            </button>
+          </td>
+        ),
+      )}
       <td className="p-0 text-right">
         <button
           type="button"
@@ -482,17 +492,19 @@ export function TabelaAnual({
             onCelula={onCelula}
           />
 
-          {/* CAIXA ACUMULADO (ordem do dono, 14/12/2026): "o valor positivo precisa
-              refletir no mês seguinte, seja positivo ou negativo, e tem que estar
-              explícito que se trata do valor de caixa".
-              Cada coluna é o caixa no FIM daquele mês, já com o resultado dele —
-              o positivo (ou negativo) de um mês carrega para o próximo. É um SALDO,
-              não um total do ano: por isso a coluna Total traz o caixa no fim de
-              dezembro, que é o que existe em caixa, e não a soma dos 12. */}
+          {/* SALDO ACUMULADO (ordem do dono, 14/12/2026): "o valor em conta de um
+              mês seja somado com o valor do resultado no mês seguinte".
+              Cada coluna é o acumulado no FIM daquele mês (acumulado anterior +
+              resultado do mês), dentro do ano escolhido — o primeiro mês com
+              lançamentos começa no próprio resultado, e os meses sem lançamentos
+              HERDAM o acumulado anterior (não mostram "—"). Antes do primeiro
+              mês com dados a linha mostra "—" (null). É um SALDO, não um total
+              do ano: a coluna Total traz o acumulado de dezembro, último estado
+              em conta, e não a soma dos 12. */}
           <LinhaTotal
-            titulo="Caixa acumulado (fim do mês)"
-            valores={anual.caixaMes}
-            total={anual.caixaMes[11] ?? anual.caixaInicial}
+            titulo="Saldo acumulado (fim do mês)"
+            valores={anual.saldoAcumuladoMes}
+            total={anual.saldoAcumuladoMes[11] ?? 0}
             cor={corSaldo}
             destaque="bg-emerald-50"
             natureza="saldo"

@@ -45,7 +45,7 @@ import { ehCreditoDeFatura, despesasLiquidas } from '@/lib/ajustes'
 import { Kpi } from '@/components/pecas'
 import { ItemFonte } from '@/components/ItemFonte'
 import { TabelaAnual, MatrizSkeleton, type CelulaAnual } from '@/components/TabelaAnual'
-import { PilhaLancamentos } from '@/components/PilhaLancamentos'
+import { PilhaLancamentos, type ModoSoma } from '@/components/PilhaLancamentos'
 import { PilhaInfo, type ItemInfo } from '@/components/PilhaInfo'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -97,7 +97,7 @@ type Alvo =
       subtitulo: string
       lista: Lancamento[]
       total: number
-      modo: 'com' | 'sem'
+      modo: ModoSoma
       ajuste?: number
     }
   | { tipo: 'lancamento'; id: string }

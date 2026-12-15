@@ -346,32 +346,21 @@ export function useFinanceiroGrid(): EstadoGrid {
     const devolucoes = devolucoesMes.reduce((s, v) => s + v, 0)
     const despesas = despesasMes.reduce((s, v) => s + v, 0)
     const saldoMes = rendaMes.map((r, i) => r - despesasMes[i] + devolucoesMes[i])
-    /* CAIXA ACUMULADO (ordem do dono, 14/12/2026: "o valor positivo precisa
-       refletir no mês seguinte, seja positivo ou negativo, e tem que estar
-       explícito que se trata do valor de caixa").
-       Regra: caixa do mês = caixa do mês anterior + resultado do mês. O sinal
-       carrega — um mês negativo derruba o acumulado e ele continua de lá para
-       o mês seguinte.
-       Caixa no início do ano = saldos iniciais das contas + resultado de TUDO
-       que veio antes do ano escolhido. Assim o acumulado não recomeça do zero
-       quando a tela troca de ano. */
-    const caixaInicial =
-      Math.round(
-        (contas.reduce((s, c) => s + (c.saldo_inicial || 0), 0) +
-          lancamentos
-            .filter((l) => l.data.slice(0, 4) < ano)
-            .reduce(
-              (s, l) =>
-                s + (l.tipo === 'despesa' ? -l.valor : ehCreditoDeFatura(l) ? l.valor : l.valor),
-              0,
-            )) *
-          100,
-      ) / 100
-    const caixaMes: number[] = []
-    let acumulado = caixaInicial
+    /* SALDO ACUMULADO (ordem do dono, 14/12/2026): "o valor em conta de um mês
+       seja somado com o valor do resultado no mês seguinte".
+       Regra: acumulado do mês = acumulado do mês anterior + resultado do mês.
+       DENTRO do ano escolhido: o primeiro mês com resultado começa nele próprio;
+       os meses seguintes herdam o acumulado (mesmo sem lançamentos); antes do
+       primeiro mês com dados a linha mostra "—" (null). O sinal carrega — um
+       mês negativo derruba o acumulado e ele continua de lá para o seguinte. */
+    const saldoAcumuladoMes: (number | null)[] = Array.from({ length: 12 }, () => null)
+    let acumulado = 0
+    let comecou = false
     for (let i = 0; i < 12; i++) {
+      if (!comecou && saldoMes[i] === 0) continue
+      comecou = true
       acumulado = Math.round((acumulado + saldoMes[i]) * 100) / 100
-      caixaMes.push(acumulado)
+      saldoAcumuladoMes[i] = acumulado
     }
     return {
       renda,
@@ -383,8 +372,7 @@ export function useFinanceiroGrid(): EstadoGrid {
       devolucoesMes,
       despesasMes,
       saldoMes,
-      caixaMes,
-      caixaInicial,
+      saldoAcumuladoMes,
       fontesRenda: montar(rendaAno),
       fontesDevolucoes: montar(devolucoesAno),
       fontesDespesas: montar(despesasAno),

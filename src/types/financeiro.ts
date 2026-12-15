@@ -60,14 +60,14 @@ export type ResumoAnual = {
   despesasMes: number[]
   saldoMes: number[]
   /**
-   * CAIXA ACUMULADO no fim de cada mês (ordem do dono, 14/12/2026: "o valor
-   * positivo precisa refletir no mês seguinte"). É o acumulado do mês anterior
-   * + o resultado do mês. Mês negativo derruba o acumulado, não zera.
+   * SALDO ACUMULADO no fim de cada mês (ordem do dono, 14/12/2026: "o valor em
+   * conta de um mês seja somado com o valor do resultado no mês seguinte"). É o
+   * acumulado do mês anterior + o resultado do mês, DENTRO do ano escolhido:
+   * o primeiro mês com resultado começa nele próprio, os meses seguintes herdam
+   * o acumulado (mesmo sem lançamentos) e null = antes do primeiro mês com
+   * dados (a matriz mostra "—").
    */
-  caixaMes: number[]
-  /** Caixa no INÍCIO do ano: saldos iniciais das contas + resultado de tudo
-   *  que veio antes do ano escolhido. */
-  caixaInicial: number
+  saldoAcumuladoMes: (number | null)[]
   fontesRenda: FonteAnual[]
   fontesDevolucoes: FonteAnual[]
   fontesDespesas: FonteAnual[]
